@@ -48,6 +48,7 @@ export default function App() {
   const [dailyRows, setDailyRows] = useState([]);
   const [dailySearch, setDailySearch] = useState('');
   const [alertSearch, setAlertSearch] = useState('');
+  const [specChartCat, setSpecChartCat] = useState('');
   const [categories, setCategories] = useState([]);
   const [specs, setSpecs] = useState([]);
   const [transactions, setTransactions] = useState([]);
@@ -534,6 +535,30 @@ export default function App() {
                           </span>
                         </button>
                       ))}
+                    </div>
+                  </div>
+
+                  {/* Stock by Specification Chart */}
+                  <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3 mb-4">
+                      <h2 className="font-heading text-lg font-semibold">Stock by Specification</h2>
+                      <select aria-label="Select category for specification chart"
+                        value={specChartCat || (categories[0]?.id ? String(categories[0].id) : '')}
+                        onChange={e => setSpecChartCat(e.target.value)}
+                        className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-1.5 text-xs">
+                        {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </select>
+                    </div>
+                    <div className="h-72">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={specs.filter(s => String(s.category_id) === (specChartCat || (categories[0]?.id ? String(categories[0].id) : ''))).map(s => ({ name: s.name, stock: Number(s.current_stock_tonnes) }))}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
+                          <XAxis dataKey="name" tick={{ fontSize: 10, fill: 'var(--text-secondary)' }} interval={0} angle={-25} textAnchor="end" height={60} />
+                          <YAxis tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} />
+                          <Tooltip />
+                          <Bar dataKey="stock" name="Stock" fill="#3E5C76" radius={[3, 3, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
                     </div>
                   </div>
 
