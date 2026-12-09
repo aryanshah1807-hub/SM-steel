@@ -65,7 +65,7 @@ export default function App() {
   const [newSteelForm, setNewSteelForm] = useState({ category_id: '', new_category: '', name: '', initial_stock: '0.000' });
 
   // Purchase / Sales form
-  const [txForm, setTxForm] = useState({
+  const defaultTxForm = () => ({
     category_id: '',
     specification_id: '',
     quantity: '',
@@ -75,6 +75,10 @@ export default function App() {
     override_negative: false,
     override_reason: ''
   });
+  const [purchaseForm, setPurchaseForm] = useState(defaultTxForm);
+  const [saleForm, setSaleForm] = useState(defaultTxForm);
+  const txForm = tab === 'sale' ? saleForm : purchaseForm;
+  const setTxForm = tab === 'sale' ? setSaleForm : setPurchaseForm;
   const [steelComboQuery, setSteelComboQuery] = useState('');
   const [steelComboOpen, setSteelComboOpen] = useState(false);
 
@@ -171,6 +175,9 @@ export default function App() {
 
   const handleReverseRestore = async (tx, customReason = null) => {
     const action = tx.TransactionStatus === 'ACTIVE' ? 'reverse' : 'restore';
+    if (action === 'reverse' && !customReason) {
+      if (!window.confirm(`Are you sure you want to delete Transaction #${tx.TransactionID}?`)) return;
+    }
     const reason = customReason || (action === 'reverse' ? 'Deleted from History' : 'Restored from History');
     try {
       await api.post(`/transactions/${tx.TransactionID}/${action}`, { reason });
@@ -182,6 +189,7 @@ export default function App() {
   };
 
   const handlePermanentDelete = async (tx) => {
+    if (!window.confirm(`Are you sure you want to permanently remove Transaction #${tx.TransactionID}?`)) return;
     try {
       await api.delete(`/transactions/${tx.TransactionID}`);
       showToast('success', `Transaction #${tx.TransactionID} permanently removed.`);
@@ -327,7 +335,7 @@ export default function App() {
             const Icon = item.icon;
             const active = tab === item.id;
             return (
-              <button key={item.id} onClick={() => setTab(item.id)}
+              <button key={item.id} onClick={() => { setTab(item.id); setSteelComboQuery(''); setSteelComboOpen(false); }}
                 className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm transition relative ${active ? 'bg-[#1E2328] text-white font-medium' : 'hover:bg-[#1E2328] text-[#C9CED3]'}`}>
                 {active && <span className="absolute left-0 top-0 bottom-0 w-1 bg-[#E8590C]" />}
                 <Icon size={18} className={active ? 'text-[#E8590C]' : ''} />
@@ -425,22 +433,28 @@ export default function App() {
                 </div>
               ) : kpis && (
                 <>
-                  <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-[var(--text-secondary)]">Showing Purchases & Sales for {formatDateDMY(dailyDate)}</span>
+                    <input type="date" style={{ colorScheme: darkMode ? 'dark' : 'light' }}
+                      value={dailyDate} onChange={e => setDailyDate(e.target.value)}
+                      className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-1.5 text-xs" />
+                  </div>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-4">
-                      <div className="text-xs text-[var(--text-secondary)]">Today's Purchases</div>
-                      <div className="font-mono-num text-2xl font-semibold text-[#168A6E] mt-1">{kpis.today_purchases.toFixed(3)}</div>
+                      <div className="text-xs text-[var(--text-secondary)]">Purchases ({formatDateDMY(dailyDate)})</div>
+                      <div className="font-mono-num text-2xl font-semibold text-[#168A6E] mt-1">
+                        {dailyRows.reduce((acc, r) => acc + Number(r.purchases || 0), 0).toFixed(3)}
+                      </div>
                     </div>
                     <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-4">
-                      <div className="text-xs text-[var(--text-secondary)]">Today's Sales</div>
-                      <div className="font-mono-num text-2xl font-semibold text-[#D1453B] mt-1">{kpis.today_sales.toFixed(3)}</div>
+                      <div className="text-xs text-[var(--text-secondary)]">Sales ({formatDateDMY(dailyDate)})</div>
+                      <div className="font-mono-num text-2xl font-semibold text-[#D1453B] mt-1">
+                        {dailyRows.reduce((acc, r) => acc + Number(r.sales || 0), 0).toFixed(3)}
+                      </div>
                     </div>
                     <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-4">
                       <div className="text-xs text-[var(--text-secondary)]">Active Specifications</div>
                       <div className="font-mono-num text-2xl font-semibold mt-1">{kpis.active_specs}</div>
-                    </div>
-                    <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-4">
-                      <div className="text-xs text-[var(--text-secondary)]">Low Stock</div>
-                      <div className="font-mono-num text-2xl font-semibold text-[#E0A100] mt-1">{kpis.low_stock_count}</div>
                     </div>
                     <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-4">
                       <div className="text-xs text-[var(--text-secondary)]">Out of Stock</div>
@@ -482,7 +496,7 @@ export default function App() {
                               <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
                               <XAxis dataKey="date" tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} />
                               <YAxis tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} />
-                              <Tooltip />
+                              <Tooltip contentStyle={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }} labelStyle={{ color: 'var(--text-primary)', fontWeight: 600 }} />
                               <Legend />
                               <Line type="monotone" dataKey="purchases" name="Purchases" stroke="#168A6E" strokeWidth={2} />
                               <Line type="monotone" dataKey="sales" name="Sales" stroke="#D1453B" strokeWidth={2} />
@@ -490,51 +504,6 @@ export default function App() {
                           </ResponsiveContainer>
                         </div>
                       )}
-                    </div>
-                  </div>
-
-                  <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5 flex flex-col">
-                    <h2 className="font-heading text-lg font-semibold border-b border-[var(--border-hairline)] pb-2 mb-4">Daily Purchases vs Sales</h2>
-                    {kpis.trend.length === 0 ? (
-                      <div className="flex-1 flex items-center justify-center text-sm text-[var(--text-secondary)] py-12 text-center">
-                        No daily entries recorded yet.
-                      </div>
-                    ) : (
-                      <div className="h-64">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={kpis.trend}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
-                            <XAxis dataKey="date" tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} />
-                            <YAxis tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} />
-                            <Tooltip />
-                            <Legend />
-                            <Bar dataKey="purchases" name="Purchases" fill="#168A6E" radius={[3, 3, 0, 0]} />
-                            <Bar dataKey="sales" name="Sales" fill="#D1453B" radius={[3, 3, 0, 0]} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3 mb-3">
-                      <h2 className="font-heading text-lg font-semibold">Attention / Alerts</h2>
-                      <input placeholder="Search steel..." value={alertSearch} onChange={e => setAlertSearch(e.target.value)}
-                        className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-1.5 text-xs w-48" />
-                    </div>
-                    <div className="divide-y divide-[var(--border-hairline)] max-h-72 overflow-y-auto">
-                      {alertSpecs.filter(s => !alertSearch || s.name.toLowerCase().includes(alertSearch.toLowerCase()) || s.category_name.toLowerCase().includes(alertSearch.toLowerCase())).map(s => (
-                        <button key={s.id} onClick={() => { setSelectedSpecPanel(s); setTab('inventory'); }}
-                          className="w-full py-2.5 flex items-center justify-between text-left hover:bg-[var(--bg-surface-alt)] px-2 rounded">
-                          <div>
-                            <div className="text-sm font-medium">{s.name}</div>
-                            <div className="text-xs text-[var(--text-secondary)]">{s.category_name}</div>
-                          </div>
-                          <span className={`font-mono-num text-sm font-semibold ${Number(s.current_stock_tonnes) <= 0 ? 'text-[#C92A2A]' : 'text-[#E0A100]'}`}>
-                            {Number(s.current_stock_tonnes).toFixed(3)}
-                          </span>
-                        </button>
-                      ))}
                     </div>
                   </div>
 
@@ -549,17 +518,30 @@ export default function App() {
                         {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                       </select>
                     </div>
-                    <div className="h-72">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={specs.filter(s => String(s.category_id) === (specChartCat || (categories[0]?.id ? String(categories[0].id) : ''))).map(s => ({ name: s.name, stock: Number(s.current_stock_tonnes) }))}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
-                          <XAxis dataKey="name" tick={{ fontSize: 10, fill: 'var(--text-secondary)' }} interval={0} angle={-25} textAnchor="end" height={60} />
-                          <YAxis tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} />
-                          <Tooltip />
-                          <Bar dataKey="stock" name="Stock" fill="#3E5C76" radius={[3, 3, 0, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
+                    {(() => {
+                      const catId = specChartCat || (categories[0]?.id ? String(categories[0].id) : '');
+                      const catSpecs = specs.filter(s => String(s.category_id) === catId);
+                      const maxStock = Math.max(...catSpecs.map(s => Number(s.current_stock_tonnes)), 1);
+                      return (
+                        <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                          {catSpecs.map(s => {
+                            const stk = Number(s.current_stock_tonnes);
+                            const pct = maxStock > 0 ? (stk / maxStock) * 100 : 0;
+                            return (
+                              <div key={s.id}>
+                                <div className="flex justify-between text-xs mb-1">
+                                  <span className="font-medium">{s.name}</span>
+                                  <span className="font-mono-num text-[var(--text-secondary)]">{stk.toFixed(3)}</span>
+                                </div>
+                                <div className="h-2.5 bg-[var(--bg-surface-alt)] rounded overflow-hidden">
+                                  <div className="h-full bg-[#3E5C76]" style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Daily Stock Breakdown by Date */}
