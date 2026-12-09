@@ -1,0 +1,32 @@
+{
+  "name": "SM Steels Industrial Theme",
+  "dataColors": [
+    "#3E5C76",
+    "#5B7A94",
+    "#8AA2B6",
+    "#B8C7D3",
+    "#168A6E",
+    "#D1453B",
+    "#2F9E44",
+    "#E0A100",
+    "#C92A2A"
+  ],
+  "background": "#F4F3EF",
+  "foreground": "#16191D",
+  "tableAccent": "#E8590C",
+  "good": "#2F9E44",
+  "neutral": "#E0A100",
+  "bad": "#C92A2A",
+  "maximum": "#168A6E",
+  "center": "#3E5C76",
+  "minimum": "#D1453B",
+  "visualStyles": {
+    "*": {
+      "*": {
+        "fontFamily": [{ "value": "IBM Plex Sans" }],
+        "background": [{ "color": { "solid": { "color": "#FFFFFF" } } }],
+        "border": [{ "show": true, "color": { "solid": { "color": "#E3E1DA" } }, "radius": 6 }]
+      }
+    }
+  }
+}

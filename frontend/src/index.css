@@ -1,0 +1,67 @@
+@import "@fontsource/barlow-semi-condensed/600.css";
+@import "@fontsource/barlow-semi-condensed/700.css";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/ibm-plex-mono/600.css";
+@import "tailwindcss";
+
+:root {
+  --bg-app: #F4F3EF;
+  --bg-surface: #FFFFFF;
+  --bg-surface-alt: #FAFAF7;
+  --border-hairline: #E3E1DA;
+  --text-primary: #16191D;
+  --text-secondary: #4B5560;
+  --text-muted: #6F7882;
+  --sidebar-bg: #14171A;
+  --sidebar-hover: #1E2328;
+  --sidebar-text: #C9CED3;
+  --accent: #E8590C;
+  --accent-hover: #CF4E08;
+  --stock-in: #168A6E;
+  --stock-out: #D1453B;
+  --healthy: #2F9E44;
+  --low: #E0A100;
+  --critical: #C92A2A;
+}
+
+.dark {
+  --bg-app: #0F1215;
+  --bg-surface: #171B1F;
+  --bg-surface-alt: #1D2227;
+  --border-hairline: #2A3036;
+  --text-primary: #EDEFF1;
+  --text-secondary: #A8B0B8;
+  --text-muted: #848D96;
+}
+
+body {
+  font-family: 'IBM Plex Sans', sans-serif;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, .font-heading {
+  font-family: 'Barlow Semi Condensed', sans-serif;
+}
+
+.font-mono-num {
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.chequered-bg {
+  background-image: url("data:image/svg+xml,%3Csvg width='32' height='32' viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.045' stroke-width='1.2'%3E%3Cpath d='M8 4l4 8-4 8-4-8z'/%3E%3Cpath d='M24 12l4 8-4 8-4-8z'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

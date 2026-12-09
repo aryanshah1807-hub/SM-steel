@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/.env
+
+# Node / React
+frontend/node_modules/
+frontend/dist/
+
+# Excel temp lock file
+~$*.xlsx
