@@ -306,7 +306,7 @@ def create_purchase(
     body: TransactionCreate,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user)
+    user: dict = Depends(require_admin)
 ):
     return _create_tx("PURCHASE", body, idempotency_key, db, user)
 
@@ -315,7 +315,7 @@ def create_sale(
     body: TransactionCreate,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user)
+    user: dict = Depends(require_admin)
 ):
     return _create_tx("SALE", body, idempotency_key, db, user)
 
@@ -365,7 +365,7 @@ def list_transactions(
     return [dict(r) for r in db.execute(text(sql), params).mappings().all()]
 
 @app.patch("/api/v1/transactions/{tx_id}")
-def edit_transaction(tx_id: int, body: TransactionEdit, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+def edit_transaction(tx_id: int, body: TransactionEdit, db: Session = Depends(get_db), user: dict = Depends(require_admin)):
     tx = db.execute(text("SELECT * FROM inventory_transactions WHERE TransactionID = :id"), {"id": tx_id}).mappings().first()
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
@@ -402,7 +402,7 @@ def edit_transaction(tx_id: int, body: TransactionEdit, db: Session = Depends(ge
         raise
 
 @app.post("/api/v1/transactions/{tx_id}/reverse")
-def reverse_transaction(tx_id: int, body: ReasonBody, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+def reverse_transaction(tx_id: int, body: ReasonBody, db: Session = Depends(get_db), user: dict = Depends(require_admin)):
     tx = db.execute(text("SELECT * FROM inventory_transactions WHERE TransactionID = :id"), {"id": tx_id}).mappings().first()
     if not tx or tx["TransactionStatus"] == "REVERSED":
         raise HTTPException(status_code=400, detail="Transaction not found or already reversed")
@@ -421,7 +421,7 @@ def reverse_transaction(tx_id: int, body: ReasonBody, db: Session = Depends(get_
         raise
 
 @app.post("/api/v1/transactions/{tx_id}/restore")
-def restore_transaction(tx_id: int, body: ReasonBody, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+def restore_transaction(tx_id: int, body: ReasonBody, db: Session = Depends(get_db), user: dict = Depends(require_admin)):
     tx = db.execute(text("SELECT * FROM inventory_transactions WHERE TransactionID = :id"), {"id": tx_id}).mappings().first()
     if not tx or tx["TransactionStatus"] == "ACTIVE":
         raise HTTPException(status_code=400, detail="Transaction not found or already active")
@@ -440,17 +440,25 @@ def restore_transaction(tx_id: int, body: ReasonBody, db: Session = Depends(get_
         raise
 
 @app.delete("/api/v1/transactions/{tx_id}")
-def delete_transaction_permanently(tx_id: int, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+def delete_transaction_permanently(tx_id: int, db: Session = Depends(get_db), user: dict = Depends(require_admin)):
     tx = db.execute(text("SELECT * FROM inventory_transactions WHERE TransactionID = :id"), {"id": tx_id}).mappings().first()
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
     try:
         db.execute(text("DELETE FROM transaction_edit_history WHERE transaction_id = :id"), {"id": tx_id})
         db.execute(text("DELETE FROM inventory_transactions WHERE TransactionID = :id"), {"id": tx_id})
+        # Renumber subsequent transactions so IDs stay contiguous (1..N)
+        db.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        db.execute(text("UPDATE transaction_edit_history SET transaction_id = transaction_id - 1 WHERE transaction_id > :id ORDER BY transaction_id ASC"), {"id": tx_id})
+        db.execute(text("UPDATE inventory_transactions SET TransactionID = TransactionID - 1 WHERE TransactionID > :id ORDER BY TransactionID ASC"), {"id": tx_id})
+        db.execute(text("SET FOREIGN_KEY_CHECKS=1"))
+        max_id = db.execute(text("SELECT COALESCE(MAX(TransactionID), 0) FROM inventory_transactions")).scalar()
+        db.execute(text(f"ALTER TABLE inventory_transactions AUTO_INCREMENT = {int(max_id) + 1}"))
         recalculate_spec_stock(db, tx["SpecificationID"], tx["TransactionDate"], allow_negative=True, check_negative=False)
         db.commit()
         return {"status": "deleted"}
     except Exception as e:
+        db.execute(text("SET FOREIGN_KEY_CHECKS=1"))
         db.rollback()
         raise HTTPException(status_code=500, detail=str(e))
 

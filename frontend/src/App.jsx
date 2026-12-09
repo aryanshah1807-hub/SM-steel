@@ -38,6 +38,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
 
   // Login
+  const [loginRole, setLoginRole] = useState('ADMIN');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loginErr, setLoginErr] = useState('');
@@ -158,6 +159,7 @@ export default function App() {
   };
 
   const logout = () => {
+    if (!window.confirm('Are you sure you want to log out?')) return;
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     setUser(null);
@@ -223,7 +225,7 @@ export default function App() {
         quantity: Number(editForm.quantity),
         transaction_date: editForm.transaction_date,
         remarks: editForm.remarks,
-        reason: editForm.reason
+        reason: editForm.reason || 'Edited'
       });
       showToast('success', `Transaction #${editTx.TransactionID} updated.`);
       setEditTx(null);
@@ -304,7 +306,17 @@ export default function App() {
           <form onSubmit={handleLogin} className="bg-white border border-[#E3E1DA] rounded-lg p-8 w-full max-w-md shadow-sm space-y-5 text-[#16191D]">
             <div>
               <h2 className="font-heading text-2xl font-bold text-[#16191D]">Sign in</h2>
-              <p className="text-sm text-[#4B5560] mt-1">Enter your staff credentials to continue</p>
+              <p className="text-sm text-[#4B5560] mt-1">Select role and enter your credentials</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 p-1 bg-[#F4F3EF] rounded-md border border-[#E3E1DA]">
+              <button type="button" onClick={() => setLoginRole('ADMIN')}
+                className={`py-1.5 rounded text-xs font-semibold transition ${loginRole === 'ADMIN' ? 'bg-[#14171A] text-white' : 'text-[#4B5560] hover:text-[#16191D]'}`}>
+                Admin
+              </button>
+              <button type="button" onClick={() => setLoginRole('STAFF')}
+                className={`py-1.5 rounded text-xs font-semibold transition ${loginRole === 'STAFF' ? 'bg-[#14171A] text-white' : 'text-[#4B5560] hover:text-[#16191D]'}`}>
+                Staff
+              </button>
             </div>
             {loginErr && (
               <div role="alert" className="p-3 bg-[#C92A2A]/10 border border-[#C92A2A]/30 text-[#C92A2A] rounded-md text-sm">
@@ -332,8 +344,10 @@ export default function App() {
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'purchase', label: 'Purchases', icon: ArrowDownToLine },
-    { id: 'sale', label: 'Sales', icon: ArrowUpFromLine },
+    ...(user.role === 'ADMIN' ? [
+      { id: 'purchase', label: 'Purchases', icon: ArrowDownToLine },
+      { id: 'sale', label: 'Sales', icon: ArrowUpFromLine },
+    ] : []),
     { id: 'inventory', label: 'Inventory', icon: Boxes },
     { id: 'history', label: 'History', icon: History },
   ];
@@ -373,9 +387,9 @@ export default function App() {
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="h-16 bg-[var(--bg-app)] border-b border-[var(--border-hairline)] px-4 md:px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
+        <header className={`h-16 bg-[var(--bg-app)] px-4 md:px-6 flex items-center justify-between gap-4 sticky top-0 z-20 ${tab === 'inventory' ? 'border-b border-[var(--border-hairline)]' : ''}`}>
           <div className="relative flex-1 max-w-md">
-            {(tab === 'inventory' || tab === 'history') && (
+            {tab === 'inventory' && (
               <>
                 <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
                 <input
@@ -389,7 +403,7 @@ export default function App() {
             )}
           </div>
           <div className="flex items-center gap-2">
-            {(tab === 'inventory' || tab === 'history') && (
+            {tab === 'inventory' && (
               <button onClick={async () => {
                 try {
                   const res = await api.get('/reports/export?format=xlsx', { responseType: 'blob' });
@@ -402,7 +416,7 @@ export default function App() {
                 } catch {
                   showToast('error', 'Failed to export Excel.');
                 }
-              }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-alt)] text-xs font-medium">
+              }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#168A6E] text-white hover:opacity-90 text-xs font-medium">
                 <Download size={14} /> Export Excel
               </button>
             )}
@@ -439,10 +453,12 @@ export default function App() {
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <button onClick={() => setTab('purchase')} className="px-3.5 py-2 rounded-md bg-[#168A6E] hover:opacity-90 text-white text-xs font-medium">+ Purchases</button>
-                  <button onClick={() => setTab('sale')} className="px-3.5 py-2 rounded-md bg-[#D1453B] hover:opacity-90 text-white text-xs font-medium">- Sales</button>
                   {user.role === 'ADMIN' && (
-                    <button onClick={() => setAddSteelOpen(true)} className="px-3.5 py-2 rounded-md bg-[#E8590C] hover:bg-[#CF4E08] text-white text-xs font-medium">+ Add New Stock</button>
+                    <>
+                      <button onClick={() => setTab('purchase')} className="px-3.5 py-2 rounded-md bg-[#168A6E] hover:opacity-90 text-white text-xs font-medium">+ Purchases</button>
+                      <button onClick={() => setTab('sale')} className="px-3.5 py-2 rounded-md bg-[#D1453B] hover:opacity-90 text-white text-xs font-medium">- Sales</button>
+                      <button onClick={() => setAddSteelOpen(true)} className="px-3.5 py-2 rounded-md bg-[#E8590C] hover:bg-[#CF4E08] text-white text-xs font-medium">+ Add New Stock</button>
+                    </>
                   )}
                 </div>
               </div>
@@ -453,13 +469,14 @@ export default function App() {
                 </div>
               ) : kpis && (
                 <>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-[var(--text-secondary)]">Showing Purchases & Sales for {formatDateDMY(dailyDate)}</span>
-                    <input type="date" style={{ colorScheme: darkMode ? 'dark' : 'light' }}
-                      value={dailyDate} onChange={e => setDailyDate(e.target.value)}
-                      className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-1.5 text-xs" />
-                  </div>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-[var(--text-secondary)]">Showing Purchases & Sales for {formatDateDMY(dailyDate)}</span>
+                      <input type="date" style={{ colorScheme: darkMode ? 'dark' : 'light' }}
+                        value={dailyDate} onChange={e => setDailyDate(e.target.value)}
+                        className="border border-[var(--border-hairline)] bg-[var(--bg-surface-alt)] rounded-md px-3 py-1.5 text-xs" />
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-4">
                       <div className="text-xs text-[var(--text-secondary)]">Purchases ({formatDateDMY(dailyDate)})</div>
                       <div className="font-mono-num text-2xl font-semibold text-[#168A6E] mt-1">
@@ -476,30 +493,43 @@ export default function App() {
                       <div className="text-xs text-[var(--text-secondary)]">Active Specifications</div>
                       <div className="font-mono-num text-2xl font-semibold mt-1">{kpis.active_specs}</div>
                     </div>
-                    <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-4">
+                    <div className="bg-[var(--bg-surface-alt)] border border-[var(--border-hairline)] rounded-lg p-4">
                       <div className="text-xs text-[var(--text-secondary)]">Out of Stock</div>
                       <div className="font-mono-num text-2xl font-semibold text-[#C92A2A] mt-1">{kpis.out_of_stock_count}</div>
                     </div>
                   </div>
+                  </div>
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5">
-                      <h2 className="font-heading text-lg font-semibold border-b border-[var(--border-hairline)] pb-2 mb-4">Stock by Category (Current)</h2>
+                      <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2 mb-4">
+                        <h2 className="font-heading text-lg font-semibold">Stock by Category</h2>
+                        <input type="date" style={{ colorScheme: darkMode ? 'dark' : 'light' }}
+                          value={dailyDate} onChange={e => setDailyDate(e.target.value)}
+                          className="border border-[var(--border-hairline)] bg-[var(--bg-surface-alt)] rounded-md px-2.5 py-1 text-xs" />
+                      </div>
                       <div className="space-y-3">
-                        {kpis.by_category.map(c => {
-                          const pct = kpis.total_stock > 0 ? (c.stock / kpis.total_stock) * 100 : 0;
-                          return (
-                            <div key={c.name}>
-                              <div className="flex justify-between text-xs mb-1">
-                                <span className="font-medium">{c.name}</span>
-                                <span className="font-mono-num text-[var(--text-secondary)]">{c.stock.toFixed(3)} ({pct.toFixed(1)}%)</span>
+                        {(() => {
+                          const catTotals = categories.map(c => ({
+                            name: c.name,
+                            stock: dailyRows.filter(r => r.category_name === c.name).reduce((a, r) => a + Number(r.closing_stock || 0), 0)
+                          })).sort((a, b) => b.stock - a.stock);
+                          const total = catTotals.reduce((a, c) => a + c.stock, 0);
+                          return catTotals.map(c => {
+                            const pct = total > 0 ? (c.stock / total) * 100 : 0;
+                            return (
+                              <div key={c.name}>
+                                <div className="flex justify-between text-xs mb-1">
+                                  <span className="font-medium">{c.name}</span>
+                                  <span className="font-mono-num text-[var(--text-secondary)]">{c.stock.toFixed(3)} ({pct.toFixed(1)}%)</span>
+                                </div>
+                                <div className="h-2.5 bg-[var(--bg-surface-alt)] rounded overflow-hidden">
+                                  <div className="h-full bg-[#3E5C76]" style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
+                                </div>
                               </div>
-                              <div className="h-2.5 bg-[var(--bg-surface-alt)] rounded overflow-hidden">
-                                <div className="h-full bg-[#3E5C76]" style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
-                              </div>
-                            </div>
-                          );
-                        })}
+                            );
+                          });
+                        })()}
                       </div>
                     </div>
 
@@ -735,7 +765,8 @@ export default function App() {
                     <option value="OUT">Out of Stock</option>
                   </select>
                 </div>
-                <div className="overflow-x-auto">
+                </div>
+                <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg overflow-x-auto">
                   <table className="w-full text-sm text-left">
                   <thead className="bg-[var(--bg-surface-alt)] border-b border-[var(--border-hairline)] sticky top-0">
                     <tr>
@@ -769,7 +800,6 @@ export default function App() {
                 </table>
                 </div>
               </div>
-            </div>
           )}
 
           {/* TRANSACTION HISTORY */}
@@ -922,6 +952,7 @@ export default function App() {
                     <Download size={12} /> Export History
                   </button>
                 </div>
+                </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm text-left">
                   <thead className="bg-[var(--bg-surface-alt)] border-b border-[var(--border-hairline)]">
@@ -929,7 +960,8 @@ export default function App() {
                       <th className="p-3">ID</th>
                       <th className="p-3">Date</th>
                       <th className="p-3">Type</th>
-                      <th className="p-3">Steel</th>
+                      <th className="p-3">Category</th>
+                      <th className="p-3">Specification</th>
                       <th className="p-3 text-right">Qty</th>
                       <th className="p-3">Status</th>
                       <th className="p-3">By</th>
@@ -948,19 +980,22 @@ export default function App() {
                             {t.TransactionType === 'PURCHASE' ? 'Purchase' : t.TransactionType === 'SALE' ? 'Sale' : 'Adjustment'}
                           </span>
                         </td>
-                        <td className="p-3">{t.specification_name} <span className="text-xs text-[var(--text-muted)]">({t.category_name})</span></td>
+                        <td className="p-3 text-[var(--text-secondary)]">{t.category_name}</td>
+                        <td className="p-3 font-medium">{t.specification_name}</td>
                         <td className="p-3 text-right font-mono-num font-semibold">{Number(t.Quantity).toFixed(3)}</td>
                         <td className="p-3 text-xs">{t.TransactionStatus}</td>
                         <td className="p-3 text-xs">{t.created_by_name}</td>
                         <td className="p-3 flex gap-2">
-                          {t.TransactionStatus === 'ACTIVE' && (
+                          {user.role === 'ADMIN' && t.TransactionStatus === 'ACTIVE' && (
                             <button onClick={() => { setEditTx(t); setEditForm({ quantity: t.Quantity, transaction_date: t.TransactionDate, remarks: t.Remarks || '', reason: '' }); }}
                               className="inline-flex items-center gap-1 text-xs text-[#3E5C76] hover:underline"><Edit3 size={12} /> Edit</button>
                           )}
-                          <button onClick={() => handleReverseRestore(t)} className="inline-flex items-center gap-1 text-xs text-[#D1453B] hover:underline">
-                            <RotateCcw size={12} /> {t.TransactionStatus === 'ACTIVE' ? 'Delete' : 'Restore'}
-                          </button>
-                          {t.TransactionStatus === 'REVERSED' && (
+                          {user.role === 'ADMIN' && (
+                            <button onClick={() => handleReverseRestore(t)} className="inline-flex items-center gap-1 text-xs text-[#D1453B] hover:underline">
+                              <RotateCcw size={12} /> {t.TransactionStatus === 'ACTIVE' ? 'Delete' : 'Restore'}
+                            </button>
+                          )}
+                          {user.role === 'ADMIN' && t.TransactionStatus === 'REVERSED' && (
                             <button onClick={() => handlePermanentDelete(t)} className="inline-flex items-center gap-1 text-xs text-[#C92A2A] hover:underline">
                               Remove
                             </button>
@@ -1131,7 +1166,7 @@ export default function App() {
             <div><label className="block text-xs font-medium mb-1">Quantity</label><input type="number" step="0.001" className="w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-2 font-mono-num" value={editForm.quantity} onChange={e => setEditForm({ ...editForm, quantity: e.target.value })} required /></div>
             <div><label className="block text-xs font-medium mb-1">Date</label><input type="date" className="w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-2" value={editForm.transaction_date} onChange={e => setEditForm({ ...editForm, transaction_date: e.target.value })} required /></div>
             <div><label className="block text-xs font-medium mb-1">Remarks</label><input className="w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-2" value={editForm.remarks} onChange={e => setEditForm({ ...editForm, remarks: e.target.value })} /></div>
-            <div><label className="block text-xs font-medium mb-1">Reason for Edit (Required)</label><input className="w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-2" value={editForm.reason} onChange={e => setEditForm({ ...editForm, reason: e.target.value })} required /></div>
+            <div><label className="block text-xs font-medium mb-1">Reason for Edit (Optional)</label><input className="w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-2" value={editForm.reason} onChange={e => setEditForm({ ...editForm, reason: e.target.value })} /></div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setEditTx(null)} className="px-4 py-2 border border-[var(--border-hairline)] rounded-md text-sm">Cancel</button>
               <button type="submit" className="px-4 py-2 bg-[#E8590C] hover:bg-[#CF4E08] text-white rounded-md text-sm font-medium">Save Changes</button>
