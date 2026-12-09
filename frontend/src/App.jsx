@@ -44,6 +44,10 @@ export default function App() {
 
   // Data
   const [kpis, setKpis] = useState(null);
+  const [dailyDate, setDailyDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dailyRows, setDailyRows] = useState([]);
+  const [dailySearch, setDailySearch] = useState('');
+  const [alertSearch, setAlertSearch] = useState('');
   const [categories, setCategories] = useState([]);
   const [specs, setSpecs] = useState([]);
   const [transactions, setTransactions] = useState([]);
@@ -112,6 +116,11 @@ export default function App() {
   useEffect(() => {
     loadData();
   }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    api.get(`/stock/daily?date=${dailyDate}`).then(res => setDailyRows(res.data)).catch(() => {});
+  }, [user, dailyDate, transactions]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -248,7 +257,7 @@ export default function App() {
   }, [specs]);
 
   const alertSpecs = useMemo(() => {
-    return specs.filter(s => Number(s.current_stock_tonnes) <= Number(s.min_stock_tonnes)).slice(0, 8);
+    return specs.filter(s => Number(s.current_stock_tonnes) <= Number(s.min_stock_tonnes));
   }, [specs]);
 
   if (!user) {
@@ -259,14 +268,11 @@ export default function App() {
           <div className="my-auto py-12">
             <div className="w-10 h-1 bg-[#E8590C] mb-5" />
             <h1 className="font-heading text-4xl font-bold tracking-tight mb-3">Steel Godown Inventory</h1>
-            <p className="text-[#C9CED3] text-sm max-w-md leading-relaxed">
-              Daily Stock In, Stock Out, and godown balance tracking in tonnes with full audit history.
-            </p>
           </div>
-          <div className="text-xs text-[#6F7882]">SM Steels • Localhost Operations</div>
+          <div />
         </div>
         <div className="flex items-center justify-center p-6 md:p-12">
-          <form onSubmit={handleLogin} className="bg-white border border-[#E3E1DA] rounded-lg p-8 w-full max-w-md shadow-sm space-y-5">
+          <form onSubmit={handleLogin} className="bg-white border border-[#E3E1DA] rounded-lg p-8 w-full max-w-md shadow-sm space-y-5 text-[#16191D]">
             <div>
               <h2 className="font-heading text-2xl font-bold text-[#16191D]">Sign in</h2>
               <p className="text-sm text-[#4B5560] mt-1">Enter your staff credentials to continue</p>
@@ -278,12 +284,12 @@ export default function App() {
             )}
             <div>
               <label htmlFor="login-user" className="block text-sm font-medium text-[#16191D] mb-1">Username</label>
-              <input id="login-user" className="w-full border border-[#E3E1DA] rounded-md px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#E8590C]"
+              <input id="login-user" className="w-full border border-[#E3E1DA] bg-white text-[#16191D] rounded-md px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#E8590C]"
                 value={username} onChange={e => setUsername(e.target.value)} required />
             </div>
             <div>
               <label htmlFor="login-pass" className="block text-sm font-medium text-[#16191D] mb-1">Password</label>
-              <input id="login-pass" type="password" className="w-full border border-[#E3E1DA] rounded-md px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#E8590C]"
+              <input id="login-pass" type="password" className="w-full border border-[#E3E1DA] bg-white text-[#16191D] rounded-md px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#E8590C]"
                 value={password} onChange={e => setPassword(e.target.value)} required />
             </div>
             <button type="submit" className="w-full bg-[#E8590C] hover:bg-[#CF4E08] text-white py-2.5 rounded-md font-medium text-sm transition">
@@ -340,7 +346,7 @@ export default function App() {
         {/* Top Bar */}
         <header className="h-16 bg-[var(--bg-app)] border-b border-[var(--border-hairline)] px-4 md:px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
           <div className="relative flex-1 max-w-md">
-            {(tab === 'dashboard' || tab === 'inventory' || tab === 'history') && (
+            {(tab === 'inventory' || tab === 'history') && (
               <>
                 <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
                 <input
@@ -355,10 +361,21 @@ export default function App() {
           </div>
           <div className="flex items-center gap-2">
             {(tab === 'inventory' || tab === 'history') && (
-              <a href="http://localhost:8000/api/v1/reports/export?format=xlsx" target="_blank" rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-alt)] text-xs font-medium">
+              <button onClick={async () => {
+                try {
+                  const res = await api.get('/reports/export?format=xlsx', { responseType: 'blob' });
+                  const url = window.URL.createObjectURL(new Blob([res.data]));
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'steel_stock_report.xlsx';
+                  a.click();
+                  window.URL.revokeObjectURL(url);
+                } catch {
+                  showToast('error', 'Failed to export Excel.');
+                }
+              }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-alt)] text-xs font-medium">
                 <Download size={14} /> Export Excel
-              </a>
+              </button>
             )}
             <button onClick={() => setDarkMode(!darkMode)} aria-label="Toggle theme"
               className="p-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-alt)]">
@@ -475,35 +492,88 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5">
-                      <h2 className="font-heading text-lg font-semibold border-b border-[var(--border-hairline)] pb-2 mb-3">Attention / Alerts</h2>
-                      <div className="divide-y divide-[var(--border-hairline)]">
-                        {alertSpecs.map(s => (
-                          <button key={s.id} onClick={() => { setSelectedSpecPanel(s); setTab('inventory'); }}
-                            className="w-full py-2.5 flex items-center justify-between text-left hover:bg-[var(--bg-surface-alt)] px-2 rounded">
-                            <div>
-                              <div className="text-sm font-medium">{s.name}</div>
-                              <div className="text-xs text-[var(--text-secondary)]">{s.category_name}</div>
-                            </div>
-                            <span className={`font-mono-num text-sm font-semibold ${Number(s.current_stock_tonnes) <= 0 ? 'text-[#C92A2A]' : 'text-[#E0A100]'}`}>
-                              {Number(s.current_stock_tonnes).toFixed(3)}
-                            </span>
-                          </button>
-                        ))}
+                  <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5 flex flex-col">
+                    <h2 className="font-heading text-lg font-semibold border-b border-[var(--border-hairline)] pb-2 mb-4">Daily Purchases vs Sales</h2>
+                    {kpis.trend.length === 0 ? (
+                      <div className="flex-1 flex items-center justify-center text-sm text-[var(--text-secondary)] py-12 text-center">
+                        No daily entries recorded yet.
+                      </div>
+                    ) : (
+                      <div className="h-64">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={kpis.trend}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
+                            <XAxis dataKey="date" tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} />
+                            <YAxis tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} />
+                            <Tooltip />
+                            <Legend />
+                            <Bar dataKey="purchases" name="Purchases" fill="#168A6E" radius={[3, 3, 0, 0]} />
+                            <Bar dataKey="sales" name="Sales" fill="#D1453B" radius={[3, 3, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3 mb-3">
+                      <h2 className="font-heading text-lg font-semibold">Attention / Alerts</h2>
+                      <input placeholder="Search steel..." value={alertSearch} onChange={e => setAlertSearch(e.target.value)}
+                        className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-1.5 text-xs w-48" />
+                    </div>
+                    <div className="divide-y divide-[var(--border-hairline)] max-h-72 overflow-y-auto">
+                      {alertSpecs.filter(s => !alertSearch || s.name.toLowerCase().includes(alertSearch.toLowerCase()) || s.category_name.toLowerCase().includes(alertSearch.toLowerCase())).map(s => (
+                        <button key={s.id} onClick={() => { setSelectedSpecPanel(s); setTab('inventory'); }}
+                          className="w-full py-2.5 flex items-center justify-between text-left hover:bg-[var(--bg-surface-alt)] px-2 rounded">
+                          <div>
+                            <div className="text-sm font-medium">{s.name}</div>
+                            <div className="text-xs text-[var(--text-secondary)]">{s.category_name}</div>
+                          </div>
+                          <span className={`font-mono-num text-sm font-semibold ${Number(s.current_stock_tonnes) <= 0 ? 'text-[#C92A2A]' : 'text-[#E0A100]'}`}>
+                            {Number(s.current_stock_tonnes).toFixed(3)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Daily Stock Breakdown by Date */}
+                  <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3 mb-4">
+                      <h2 className="font-heading text-lg font-semibold">Daily Stock Breakdown</h2>
+                      <div className="flex items-center gap-2">
+                        <input placeholder="Search steel..." value={dailySearch} onChange={e => setDailySearch(e.target.value)}
+                          className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-1.5 text-xs w-48" />
+                        <input type="date" style={{ colorScheme: darkMode ? 'dark' : 'light' }}
+                          value={dailyDate} onChange={e => setDailyDate(e.target.value)}
+                          className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-1.5 text-xs" />
                       </div>
                     </div>
-
-                    <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5">
-                      <h2 className="font-heading text-lg font-semibold border-b border-[var(--border-hairline)] pb-2 mb-3">Top 10 Specifications by Stock</h2>
-                      <div className="divide-y divide-[var(--border-hairline)]">
-                        {top10Specs.map(s => (
-                          <div key={s.id} className="py-2 flex items-center justify-between text-sm">
-                            <span className="truncate pr-2">{s.name} <span className="text-xs text-[var(--text-muted)]">({s.category_name})</span></span>
-                            <span className="font-mono-num font-semibold">{Number(s.current_stock_tonnes).toFixed(3)}</span>
-                          </div>
-                        ))}
-                      </div>
+                    <div className="overflow-x-auto max-h-80">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-[var(--bg-surface-alt)] border-b border-[var(--border-hairline)] sticky top-0">
+                          <tr>
+                            <th className="p-2.5">Category</th>
+                            <th className="p-2.5">Specification</th>
+                            <th className="p-2.5 text-right">Opening</th>
+                            <th className="p-2.5 text-right text-[#168A6E]">Purchases</th>
+                            <th className="p-2.5 text-right text-[#D1453B]">Sales</th>
+                            <th className="p-2.5 text-right">Closing</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border-hairline)]">
+                          {dailyRows.filter(r => !dailySearch || r.specification_name.toLowerCase().includes(dailySearch.toLowerCase()) || r.category_name.toLowerCase().includes(dailySearch.toLowerCase())).map(r => (
+                            <tr key={r.specification_id} className="hover:bg-[var(--bg-surface-alt)]">
+                              <td className="p-2.5 text-[var(--text-secondary)]">{r.category_name}</td>
+                              <td className="p-2.5 font-medium">{r.specification_name}</td>
+                              <td className="p-2.5 text-right font-mono-num">{Number(r.opening_stock).toFixed(3)}</td>
+                              <td className="p-2.5 text-right font-mono-num text-[#168A6E]">{Number(r.purchases).toFixed(3)}</td>
+                              <td className="p-2.5 text-right font-mono-num text-[#D1453B]">{Number(r.sales).toFixed(3)}</td>
+                              <td className="p-2.5 text-right font-mono-num font-semibold">{Number(r.closing_stock).toFixed(3)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 </>
@@ -841,6 +911,22 @@ export default function App() {
                   Update
                 </button>
               </form>
+            )}
+            {user.role === 'ADMIN' && (
+              <div className="pt-4 border-t border-[var(--border-hairline)]">
+                <button onClick={async () => {
+                  try {
+                    await api.delete(`/specifications/${selectedSpecPanel.id}`);
+                    showToast('success', `Deleted ${selectedSpecPanel.name} from database.`);
+                    setSelectedSpecPanel(null);
+                    loadData();
+                  } catch (err) {
+                    showToast('error', err.response?.data?.detail || 'Failed to delete steel.');
+                  }
+                }} className="w-full py-2 rounded-md border border-[#C92A2A] text-[#C92A2A] hover:bg-[#C92A2A]/10 text-xs font-medium">
+                  Delete Steel
+                </button>
+              </div>
             )}
           </div>
         </div>

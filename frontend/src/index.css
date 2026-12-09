@@ -65,3 +65,19 @@ h1, h2, h3, .font-heading {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Sleek custom scrollbars matching Light/Dark theme */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #C9CED3;
+  border-radius: 3px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: #2A3036;
+}

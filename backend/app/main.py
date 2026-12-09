@@ -235,6 +235,20 @@ def update_specification(spec_id: int, body: SpecUpdate, db: Session = Depends(g
     db.commit()
     return {"status": "updated"}
 
+@app.delete("/api/v1/specifications/{spec_id}")
+def delete_specification(spec_id: int, db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    try:
+        db.execute(text("DELETE FROM transaction_edit_history WHERE transaction_id IN (SELECT TransactionID FROM inventory_transactions WHERE SpecificationID = :id)"), {"id": spec_id})
+        db.execute(text("DELETE FROM inventory_transactions WHERE SpecificationID = :id"), {"id": spec_id})
+        db.execute(text("DELETE FROM daily_stock_summary WHERE specification_id = :id"), {"id": spec_id})
+        db.execute(text("DELETE FROM opening_balances WHERE specification_id = :id"), {"id": spec_id})
+        db.execute(text("DELETE FROM steel_specifications WHERE id = :id"), {"id": spec_id})
+        db.commit()
+        return {"status": "deleted"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+
 # --- Purchases & Sales ---
 def _create_tx(tx_type: str, body: TransactionCreate, idempotency_key: Optional[str], db: Session, user: dict):
     _check_edit_lock(db, body.transaction_date)
