@@ -47,6 +47,8 @@ export default function App() {
   const [dailyDate, setDailyDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dailyRows, setDailyRows] = useState([]);
   const [dailySearch, setDailySearch] = useState('');
+  const [dailyCat, setDailyCat] = useState('');
+  const [dailySpec, setDailySpec] = useState('');
   const [alertSearch, setAlertSearch] = useState('');
   const [specChartCat, setSpecChartCat] = useState('');
   const [categories, setCategories] = useState([]);
@@ -83,7 +85,14 @@ export default function App() {
   const [steelComboOpen, setSteelComboOpen] = useState(false);
 
   // History filters & Edit modal
-  const [histFilter, setHistFilter] = useState({ type: '', status: '', category_id: '' });
+  const [histFilter, setHistFilter] = useState({ type: '', status: '', category_id: '', specification_id: '', date_from: '', date_to: '' });
+  const [periodFilter, setPeriodFilter] = useState({
+    date_from: '2026-12-05',
+    date_to: new Date().toISOString().slice(0, 10),
+    category_id: '',
+    specification_id: ''
+  });
+  const [periodRows, setPeriodRows] = useState([]);
   const [editTx, setEditTx] = useState(null);
   const [editForm, setEditForm] = useState({ quantity: '', transaction_date: '', remarks: '', reason: '' });
 
@@ -126,6 +135,14 @@ export default function App() {
     if (!user) return;
     api.get(`/stock/daily?date=${dailyDate}`).then(res => setDailyRows(res.data)).catch(() => {});
   }, [user, dailyDate, transactions]);
+
+  useEffect(() => {
+    if (!user || tab !== 'history') return;
+    const params = new URLSearchParams({ date_from: periodFilter.date_from, date_to: periodFilter.date_to });
+    if (periodFilter.category_id) params.append('category_id', periodFilter.category_id);
+    if (periodFilter.specification_id) params.append('specification_id', periodFilter.specification_id);
+    api.get(`/reports/period-summary?${params.toString()}`).then(res => setPeriodRows(res.data)).catch(() => {});
+  }, [user, tab, periodFilter, transactions]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -181,7 +198,7 @@ export default function App() {
     const reason = customReason || (action === 'reverse' ? 'Deleted from History' : 'Restored from History');
     try {
       await api.post(`/transactions/${tx.TransactionID}/${action}`, { reason });
-      showToast('success', `Transaction #${tx.TransactionID} ${action === 'reverse' ? 'deleted' : 'restored'}.`);
+      showToast('success', action === 'reverse' ? 'Deleted.' : 'Restored.');
       loadData();
     } catch (err) {
       showToast('error', err.response?.data?.detail?.message || err.response?.data?.detail || 'Action failed.');
@@ -192,7 +209,7 @@ export default function App() {
     if (!window.confirm(`Are you sure you want to permanently remove Transaction #${tx.TransactionID}?`)) return;
     try {
       await api.delete(`/transactions/${tx.TransactionID}`);
-      showToast('success', `Transaction #${tx.TransactionID} permanently removed.`);
+      showToast('success', 'Deleted permanently.');
       loadData();
     } catch (err) {
       showToast('error', err.response?.data?.detail || 'Delete failed.');
@@ -253,10 +270,13 @@ export default function App() {
     return transactions.filter(t => {
       if (histFilter.type && t.TransactionType !== histFilter.type) return false;
       if (histFilter.status && t.TransactionStatus !== histFilter.status) return false;
+      if (histFilter.date_from && t.TransactionDate < histFilter.date_from) return false;
+      if (histFilter.date_to && t.TransactionDate > histFilter.date_to) return false;
       if (histFilter.category_id) {
         const cat = categories.find(c => c.id === Number(histFilter.category_id));
         if (cat && t.category_name !== cat.name) return false;
       }
+      if (histFilter.specification_id && t.SpecificationID !== Number(histFilter.specification_id)) return false;
       return true;
     });
   }, [transactions, histFilter, categories]);
@@ -411,19 +431,19 @@ export default function App() {
           {/* DASHBOARD */}
           {tab === 'dashboard' && (
             <>
-              <div className="h-36 rounded-lg bg-[#14171A] chequered-bg border border-[#2A3036] p-6 flex flex-col justify-between text-white">
-                <div className="text-xs uppercase tracking-wider text-[#C9CED3]">Godown Summary • {todayStr}</div>
-                <div className="flex items-baseline justify-between flex-wrap gap-4">
-                  <div>
-                    <div className="text-xs text-[#A8B0B8]">Total stock in godown</div>
-                    <div className="font-mono-num text-3xl md:text-4xl font-semibold">
-                      {kpis ? `${kpis.total_stock.toFixed(3)}` : '—'}
-                    </div>
+              <div className="h-32 rounded-lg bg-[#14171A] chequered-bg border border-[#2A3036] p-6 flex items-center justify-between flex-wrap gap-4 text-white">
+                <div>
+                  <div className="text-sm font-medium text-[#C9CED3] mb-1">Total stock in godown</div>
+                  <div className="font-mono-num text-4xl md:text-5xl font-bold">
+                    {kpis ? `${kpis.total_stock.toFixed(3)}` : '—'}
                   </div>
-                  <div className="flex gap-2">
-                    <button onClick={() => setTab('purchase')} className="px-3.5 py-2 rounded-md bg-[#168A6E] hover:opacity-90 text-white text-xs font-medium">+ Purchases</button>
-                    <button onClick={() => setTab('sale')} className="px-3.5 py-2 rounded-md bg-[#D1453B] hover:opacity-90 text-white text-xs font-medium">- Sales</button>
-                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={() => setTab('purchase')} className="px-3.5 py-2 rounded-md bg-[#168A6E] hover:opacity-90 text-white text-xs font-medium">+ Purchases</button>
+                  <button onClick={() => setTab('sale')} className="px-3.5 py-2 rounded-md bg-[#D1453B] hover:opacity-90 text-white text-xs font-medium">- Sales</button>
+                  {user.role === 'ADMIN' && (
+                    <button onClick={() => setAddSteelOpen(true)} className="px-3.5 py-2 rounded-md bg-[#E8590C] hover:bg-[#CF4E08] text-white text-xs font-medium">+ Add New Stock</button>
+                  )}
                 </div>
               </div>
 
@@ -464,7 +484,7 @@ export default function App() {
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5">
-                      <h2 className="font-heading text-lg font-semibold border-b border-[var(--border-hairline)] pb-2 mb-4">Stock by Category</h2>
+                      <h2 className="font-heading text-lg font-semibold border-b border-[var(--border-hairline)] pb-2 mb-4">Stock by Category (Current)</h2>
                       <div className="space-y-3">
                         {kpis.by_category.map(c => {
                           const pct = kpis.total_stock > 0 ? (c.stock / kpis.total_stock) * 100 : 0;
@@ -507,50 +527,25 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Stock by Specification Chart */}
-                  <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3 mb-4">
-                      <h2 className="font-heading text-lg font-semibold">Stock by Specification</h2>
-                      <select aria-label="Select category for specification chart"
-                        value={specChartCat || (categories[0]?.id ? String(categories[0].id) : '')}
-                        onChange={e => setSpecChartCat(e.target.value)}
-                        className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-1.5 text-xs">
-                        {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
-                    </div>
-                    {(() => {
-                      const catId = specChartCat || (categories[0]?.id ? String(categories[0].id) : '');
-                      const catSpecs = specs.filter(s => String(s.category_id) === catId);
-                      const maxStock = Math.max(...catSpecs.map(s => Number(s.current_stock_tonnes)), 1);
-                      return (
-                        <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-                          {catSpecs.map(s => {
-                            const stk = Number(s.current_stock_tonnes);
-                            const pct = maxStock > 0 ? (stk / maxStock) * 100 : 0;
-                            return (
-                              <div key={s.id}>
-                                <div className="flex justify-between text-xs mb-1">
-                                  <span className="font-medium">{s.name}</span>
-                                  <span className="font-mono-num text-[var(--text-secondary)]">{stk.toFixed(3)}</span>
-                                </div>
-                                <div className="h-2.5 bg-[var(--bg-surface-alt)] rounded overflow-hidden">
-                                  <div className="h-full bg-[#3E5C76]" style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      );
-                    })()}
-                  </div>
-
                   {/* Daily Stock Breakdown by Date */}
                   <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3 mb-4">
                       <h2 className="font-heading text-lg font-semibold">Daily Stock Breakdown</h2>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select aria-label="Daily breakdown category" value={dailyCat} onChange={e => { setDailyCat(e.target.value); setDailySpec(''); }}
+                          className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs">
+                          <option value="">All Categories</option>
+                          {categories.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
+                        </select>
+                        <select aria-label="Daily breakdown specification" value={dailySpec} onChange={e => setDailySpec(e.target.value)}
+                          className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs">
+                          <option value="">All Specifications</option>
+                          {specs.filter(s => !dailyCat || s.category_name === dailyCat).map(s => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </select>
                         <input placeholder="Search steel..." value={dailySearch} onChange={e => setDailySearch(e.target.value)}
-                          className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-1.5 text-xs w-48" />
+                          className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-1.5 text-xs w-44" />
                         <input type="date" style={{ colorScheme: darkMode ? 'dark' : 'light' }}
                           value={dailyDate} onChange={e => setDailyDate(e.target.value)}
                           className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-1.5 text-xs" />
@@ -569,7 +564,7 @@ export default function App() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border-hairline)]">
-                          {dailyRows.filter(r => !dailySearch || r.specification_name.toLowerCase().includes(dailySearch.toLowerCase()) || r.category_name.toLowerCase().includes(dailySearch.toLowerCase())).map(r => (
+                          {dailyRows.filter(r => (!dailyCat || r.category_name === dailyCat) && (!dailySpec || String(r.specification_id) === dailySpec) && (!dailySearch || r.specification_name.toLowerCase().includes(dailySearch.toLowerCase()) || r.category_name.toLowerCase().includes(dailySearch.toLowerCase()))).map(r => (
                             <tr key={r.specification_id} className="hover:bg-[var(--bg-surface-alt)]">
                               <td className="p-2.5 text-[var(--text-secondary)]">{r.category_name}</td>
                               <td className="p-2.5 font-medium">{r.specification_name}</td>
@@ -729,7 +724,7 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   {user.role === 'ADMIN' && (
                     <button onClick={() => setAddSteelOpen(true)} className="px-3 py-1.5 rounded-md bg-[#E8590C] hover:bg-[#CF4E08] text-white text-xs font-medium">
-                      + Add Steel
+                      + Add New Stock
                     </button>
                   )}
                   <select aria-label="Filter by status" value={invStatus} onChange={e => setInvStatus(e.target.value)}
@@ -740,10 +735,8 @@ export default function App() {
                     <option value="OUT">Out of Stock</option>
                   </select>
                 </div>
-              </div>
-
-              <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg overflow-x-auto">
-                <table className="w-full text-sm text-left">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
                   <thead className="bg-[var(--bg-surface-alt)] border-b border-[var(--border-hairline)] sticky top-0">
                     <tr>
                       <th className="p-3 font-medium">Category</th>
@@ -774,34 +767,163 @@ export default function App() {
                     })}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
           )}
 
           {/* TRANSACTION HISTORY */}
           {tab === 'history' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-3">
-                <div className="flex flex-wrap gap-2">
-                  <select aria-label="Filter type" value={histFilter.type} onChange={e => setHistFilter({ ...histFilter, type: e.target.value })}
-                    className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs">
-                    <option value="">All Types</option>
-                    <option value="PURCHASE">Purchases</option>
-                    <option value="SALE">Sales</option>
-                    <option value="ADJUSTMENT">Adjustment</option>
-                  </select>
-                  <select aria-label="Filter status" value={histFilter.status} onChange={e => setHistFilter({ ...histFilter, status: e.target.value })}
-                    className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs">
-                    <option value="">All Status</option>
-                    <option value="ACTIVE">Active</option>
-                    <option value="REVERSED">Reversed</option>
-                  </select>
+            <div className="space-y-6">
+              {/* Period Summary & Export */}
+              <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
+                  <h2 className="font-heading text-lg font-semibold">Period Summary & Export</h2>
+                  <button onClick={async () => {
+                    try {
+                      const res = await api.get(`/reports/export?format=xlsx&date_from=${periodFilter.date_from}&date_to=${periodFilter.date_to}`, { responseType: 'blob' });
+                      const url = window.URL.createObjectURL(new Blob([res.data]));
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `steel_report_${periodFilter.date_from}_to_${periodFilter.date_to}.xlsx`;
+                      a.click();
+                      window.URL.revokeObjectURL(url);
+                    } catch {
+                      showToast('error', 'Failed to export period report.');
+                    }
+                  }} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#168A6E] text-white text-xs font-medium hover:opacity-90">
+                    <Download size={14} /> Export Period Excel
+                  </button>
                 </div>
-                <div className="text-xs text-[var(--text-secondary)]">{filteredHistory.length} transactions</div>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs text-[var(--text-secondary)] mb-1">From Date</label>
+                    <input type="date" style={{ colorScheme: darkMode ? 'dark' : 'light' }} value={periodFilter.date_from}
+                      onChange={e => setPeriodFilter({ ...periodFilter, date_from: e.target.value })}
+                      className="w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs" />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-[var(--text-secondary)] mb-1">To Date</label>
+                    <input type="date" style={{ colorScheme: darkMode ? 'dark' : 'light' }} value={periodFilter.date_to}
+                      onChange={e => setPeriodFilter({ ...periodFilter, date_to: e.target.value })}
+                      className="w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs" />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-[var(--text-secondary)] mb-1">Category</label>
+                    <select value={periodFilter.category_id} onChange={e => setPeriodFilter({ ...periodFilter, category_id: e.target.value, specification_id: '' })}
+                      className="w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs">
+                      <option value="">All Categories</option>
+                      {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-[var(--text-secondary)] mb-1">Specification</label>
+                    <select value={periodFilter.specification_id} onChange={e => setPeriodFilter({ ...periodFilter, specification_id: e.target.value })}
+                      className="w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs">
+                      <option value="">All Specifications</option>
+                      {specs.filter(s => !periodFilter.category_id || s.category_id === Number(periodFilter.category_id)).map(s => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-1">
+                  <div className="p-3 rounded bg-[var(--bg-surface-alt)] border border-[var(--border-hairline)]">
+                    <div className="text-xs text-[var(--text-secondary)]">Opening Stock ({formatDateDMY(periodFilter.date_from)})</div>
+                    <div className="font-mono-num text-xl font-semibold">
+                      {periodRows.reduce((a, r) => a + Number(r.opening_stock || 0), 0).toFixed(3)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded bg-[var(--bg-surface-alt)] border border-[var(--border-hairline)]">
+                    <div className="text-xs text-[var(--text-secondary)]">Total Purchases</div>
+                    <div className="font-mono-num text-xl font-semibold text-[#168A6E]">
+                      {periodRows.reduce((a, r) => a + Number(r.total_purchases || 0), 0).toFixed(3)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded bg-[var(--bg-surface-alt)] border border-[var(--border-hairline)]">
+                    <div className="text-xs text-[var(--text-secondary)]">Total Sales</div>
+                    <div className="font-mono-num text-xl font-semibold text-[#D1453B]">
+                      {periodRows.reduce((a, r) => a + Number(r.total_sales || 0), 0).toFixed(3)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded bg-[var(--bg-surface-alt)] border border-[var(--border-hairline)]">
+                    <div className="text-xs text-[var(--text-secondary)]">Closing Stock ({formatDateDMY(periodFilter.date_to)})</div>
+                    <div className="font-mono-num text-xl font-semibold">
+                      {periodRows.reduce((a, r) => a + Number(r.closing_stock || 0), 0).toFixed(3)}
+                    </div>
+                  </div>
+                </div>
               </div>
-
-              <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg overflow-x-auto">
-                <table className="w-full text-sm text-left">
+              <div className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-[var(--border-hairline)]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-[var(--text-muted)] mb-0.5">From Date</span>
+                    <input type="date" aria-label="History from date" style={{ colorScheme: darkMode ? 'dark' : 'light' }}
+                      value={histFilter.date_from} onChange={e => setHistFilter({ ...histFilter, date_from: e.target.value })}
+                      className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs" />
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-[var(--text-muted)] mb-0.5">To Date</span>
+                    <input type="date" aria-label="History to date" style={{ colorScheme: darkMode ? 'dark' : 'light' }}
+                      value={histFilter.date_to} onChange={e => setHistFilter({ ...histFilter, date_to: e.target.value })}
+                      className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs" />
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-[var(--text-muted)] mb-0.5">Category</span>
+                    <select aria-label="Filter category" value={histFilter.category_id} onChange={e => setHistFilter({ ...histFilter, category_id: e.target.value, specification_id: '' })}
+                      className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs">
+                      <option value="">All Categories</option>
+                      {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-[var(--text-muted)] mb-0.5">Specification</span>
+                    <select aria-label="Filter specification" value={histFilter.specification_id} onChange={e => setHistFilter({ ...histFilter, specification_id: e.target.value })}
+                      className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs">
+                      <option value="">All Specifications</option>
+                      {specs.filter(s => !histFilter.category_id || s.category_id === Number(histFilter.category_id)).map(s => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-[var(--text-muted)] mb-0.5">Type</span>
+                    <select aria-label="Filter type" value={histFilter.type} onChange={e => setHistFilter({ ...histFilter, type: e.target.value })}
+                      className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs">
+                      <option value="">All Types</option>
+                      <option value="PURCHASE">Purchases</option>
+                      <option value="SALE">Sales</option>
+                      <option value="ADJUSTMENT">Adjustment</option>
+                    </select>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-[var(--text-muted)] mb-0.5">Status</span>
+                    <select aria-label="Filter status" value={histFilter.status} onChange={e => setHistFilter({ ...histFilter, status: e.target.value })}
+                      className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-2.5 py-1.5 text-xs">
+                      <option value="">All Status</option>
+                      <option value="ACTIVE">Active</option>
+                      <option value="REVERSED">Reversed</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-[var(--text-secondary)]">{filteredHistory.length} transactions</span>
+                  <button onClick={() => {
+                    const header = 'ID,Date,Type,Category,Specification,Qty,Status,By\n';
+                    const csv = header + filteredHistory.map(t => `${t.TransactionID},${t.TransactionDate},${t.TransactionType},"${t.category_name}","${t.specification_name}",${Number(t.Quantity).toFixed(3)},${t.TransactionStatus},"${t.created_by_name}"`).join('\n');
+                    const url = window.URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'transaction_history.csv';
+                    a.click();
+                    window.URL.revokeObjectURL(url);
+                  }} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-[#168A6E] text-white hover:opacity-90 text-xs font-medium">
+                    <Download size={12} /> Export History
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
                   <thead className="bg-[var(--bg-surface-alt)] border-b border-[var(--border-hairline)]">
                     <tr>
                       <th className="p-3">ID</th>
@@ -848,6 +970,7 @@ export default function App() {
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
           )}
@@ -964,7 +1087,7 @@ export default function App() {
               showToast('error', err.response?.data?.detail || 'Failed to add steel.');
             }
           }} className="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-lg p-6 w-full max-w-md space-y-4 shadow-xl">
-            <h3 className="font-heading text-xl font-bold">Add New Steel</h3>
+            <h3 className="font-heading text-xl font-bold">Add New Stock</h3>
             <div>
               <label className="block text-xs font-medium mb-1">Existing Category (or leave blank to add new)</label>
               <select className="w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] rounded-md px-3 py-2 text-sm"
@@ -994,7 +1117,7 @@ export default function App() {
             </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setAddSteelOpen(false)} className="px-4 py-2 border border-[var(--border-hairline)] rounded-md text-sm">Cancel</button>
-              <button type="submit" className="px-4 py-2 bg-[#E8590C] hover:bg-[#CF4E08] text-white rounded-md text-sm font-medium">Add Steel</button>
+              <button type="submit" className="px-4 py-2 bg-[#E8590C] hover:bg-[#CF4E08] text-white rounded-md text-sm font-medium">Add New Stock</button>
             </div>
           </form>
         </div>

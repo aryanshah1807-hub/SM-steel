@@ -604,8 +604,86 @@ def update_settings(body: SettingsUpdate, db: Session = Depends(get_db), admin: 
 def list_audit_logs(db: Session = Depends(get_db), _: dict = Depends(require_admin)):
     return [dict(r) for r in db.execute(text("SELECT a.*, u.username FROM audit_logs a LEFT JOIN users u ON a.user_id = u.id ORDER BY a.created_at DESC LIMIT 100")).mappings().all()]
 
+@app.get("/api/v1/reports/period-summary")
+def period_summary(
+    date_from: date = Query(...),
+    date_to: date = Query(...),
+    category_id: Optional[int] = None,
+    specification_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    _: dict = Depends(get_current_user)
+):
+    sql = """SELECT ds.specification_id, ds.category_name, ds.specification_name,
+                    COALESCE(
+                        (SELECT opening_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date >= :df ORDER BY stock_date ASC LIMIT 1),
+                        ob.quantity_tonnes, 0.000
+                    ) AS opening_stock,
+                    COALESCE(SUM(CASE WHEN t.TransactionType = 'PURCHASE' THEN t.Quantity ELSE 0 END), 0.000) AS total_purchases,
+                    COALESCE(SUM(CASE WHEN t.TransactionType = 'SALE' THEN t.Quantity ELSE 0 END), 0.000) AS total_sales,
+                    COALESCE(SUM(CASE WHEN t.TransactionType = 'ADJUSTMENT' THEN t.Quantity ELSE 0 END), 0.000) AS total_adjustments,
+                    COALESCE(
+                        (SELECT closing_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date <= :dt ORDER BY stock_date DESC LIMIT 1),
+                        ob.quantity_tonnes, 0.000
+                    ) AS closing_stock
+             FROM vw_dim_steel ds
+             LEFT JOIN opening_balances ob ON ob.specification_id = ds.specification_id
+             LEFT JOIN inventory_transactions t ON t.SpecificationID = ds.specification_id
+               AND t.TransactionStatus = 'ACTIVE'
+               AND t.TransactionDate BETWEEN :df AND :dt
+             WHERE ds.is_active = TRUE"""
+    params = {"df": date_from, "dt": date_to}
+    if category_id:
+        sql += " AND ds.category_id = :cid"
+        params["cid"] = category_id
+    if specification_id:
+        sql += " AND ds.specification_id = :sid"
+        params["sid"] = specification_id
+    sql += " GROUP BY ds.specification_id, ds.category_name, ds.specification_name, ob.quantity_tonnes ORDER BY ds.category_name, ds.specification_name"
+    return [dict(r) for r in db.execute(text(sql), params).mappings().all()]
+
 @app.get("/api/v1/reports/export")
-def export_report(format: str = Query("xlsx", pattern="^(xlsx|pdf)$"), db: Session = Depends(get_db), _: dict = Depends(get_current_user)):
+def export_report(
+    format: str = Query("xlsx", pattern="^(xlsx|pdf)$"),
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+    db: Session = Depends(get_db),
+    _: dict = Depends(get_current_user)
+):
+    if date_from and date_to and format == "xlsx":
+        import openpyxl
+        rows = db.execute(
+            text("""SELECT ds.category_name, ds.specification_name,
+                           COALESCE(
+                               (SELECT opening_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date >= :df ORDER BY stock_date ASC LIMIT 1),
+                               ob.quantity_tonnes, 0.000
+                           ) AS opening_stock,
+                           COALESCE(SUM(CASE WHEN t.TransactionType = 'PURCHASE' THEN t.Quantity ELSE 0 END), 0.000) AS total_purchases,
+                           COALESCE(SUM(CASE WHEN t.TransactionType = 'SALE' THEN t.Quantity ELSE 0 END), 0.000) AS total_sales,
+                           COALESCE(SUM(CASE WHEN t.TransactionType = 'ADJUSTMENT' THEN t.Quantity ELSE 0 END), 0.000) AS total_adjustments,
+                           COALESCE(
+                               (SELECT closing_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date <= :dt ORDER BY stock_date DESC LIMIT 1),
+                               ob.quantity_tonnes, 0.000
+                           ) AS closing_stock
+                    FROM vw_dim_steel ds
+                    LEFT JOIN opening_balances ob ON ob.specification_id = ds.specification_id
+                    LEFT JOIN inventory_transactions t ON t.SpecificationID = ds.specification_id
+                      AND t.TransactionStatus = 'ACTIVE'
+                      AND t.TransactionDate BETWEEN :df AND :dt
+                    WHERE ds.is_active = TRUE
+                    GROUP BY ds.specification_id, ds.category_name, ds.specification_name, ob.quantity_tonnes
+                    ORDER BY ds.category_name, ds.specification_name"""),
+            {"df": date_from, "dt": date_to}
+        ).mappings().all()
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = f"{date_from} to {date_to}"
+        ws.append(["Category", "Specification", f"Opening ({date_from})", "Purchases", "Sales", "Adjustments", f"Closing ({date_to})"])
+        for r in rows:
+            ws.append([r["category_name"], r["specification_name"], float(r["opening_stock"]), float(r["total_purchases"]), float(r["total_sales"]), float(r["total_adjustments"]), float(r["closing_stock"])])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f"attachment; filename=steel_report_{date_from}_to_{date_to}.xlsx"})
     rows = db.execute(
         text("SELECT ds.category_name, ds.specification_name, cs.current_stock_tonnes, ds.min_stock_tonnes FROM vw_current_stock cs JOIN vw_dim_steel ds ON ds.specification_id = cs.specification_id ORDER BY ds.category_name, ds.specification_name")
     ).mappings().all()
