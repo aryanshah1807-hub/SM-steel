@@ -618,18 +618,18 @@ def period_summary(
                         (SELECT opening_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date >= :df ORDER BY stock_date ASC LIMIT 1),
                         ob.quantity_tonnes, 0.000
                     ) AS opening_stock,
-                    COALESCE(SUM(CASE WHEN t.TransactionType = 'PURCHASE' THEN t.Quantity ELSE 0 END), 0.000) AS total_purchases,
-                    COALESCE(SUM(CASE WHEN t.TransactionType = 'SALE' THEN t.Quantity ELSE 0 END), 0.000) AS total_sales,
-                    COALESCE(SUM(CASE WHEN t.TransactionType = 'ADJUSTMENT' THEN t.Quantity ELSE 0 END), 0.000) AS total_adjustments,
+                    COALESCE(SUM(CASE WHEN t."TransactionType" = 'PURCHASE' THEN t."Quantity" ELSE 0 END), 0.000) AS total_purchases,
+                    COALESCE(SUM(CASE WHEN t."TransactionType" = 'SALE' THEN t."Quantity" ELSE 0 END), 0.000) AS total_sales,
+                    COALESCE(SUM(CASE WHEN t."TransactionType" = 'ADJUSTMENT' THEN t."Quantity" ELSE 0 END), 0.000) AS total_adjustments,
                     COALESCE(
                         (SELECT closing_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date <= :dt ORDER BY stock_date DESC LIMIT 1),
                         ob.quantity_tonnes, 0.000
                     ) AS closing_stock
              FROM vw_dim_steel ds
              LEFT JOIN opening_balances ob ON ob.specification_id = ds.specification_id
-             LEFT JOIN inventory_transactions t ON t.SpecificationID = ds.specification_id
-               AND t.TransactionStatus = 'ACTIVE'
-               AND t.TransactionDate BETWEEN :df AND :dt
+             LEFT JOIN inventory_transactions t ON t."SpecificationID" = ds.specification_id
+               AND t."TransactionStatus" = 'ACTIVE'
+               AND t."TransactionDate" BETWEEN :df AND :dt
              WHERE ds.is_active = TRUE"""
     params = {"df": date_from, "dt": date_to}
     if category_id:
@@ -657,18 +657,18 @@ def export_report(
                                (SELECT opening_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date >= :df ORDER BY stock_date ASC LIMIT 1),
                                ob.quantity_tonnes, 0.000
                            ) AS opening_stock,
-                           COALESCE(SUM(CASE WHEN t.TransactionType = 'PURCHASE' THEN t.Quantity ELSE 0 END), 0.000) AS total_purchases,
-                           COALESCE(SUM(CASE WHEN t.TransactionType = 'SALE' THEN t.Quantity ELSE 0 END), 0.000) AS total_sales,
-                           COALESCE(SUM(CASE WHEN t.TransactionType = 'ADJUSTMENT' THEN t.Quantity ELSE 0 END), 0.000) AS total_adjustments,
+                           COALESCE(SUM(CASE WHEN t."TransactionType" = 'PURCHASE' THEN t."Quantity" ELSE 0 END), 0.000) AS total_purchases,
+                           COALESCE(SUM(CASE WHEN t."TransactionType" = 'SALE' THEN t."Quantity" ELSE 0 END), 0.000) AS total_sales,
+                           COALESCE(SUM(CASE WHEN t."TransactionType" = 'ADJUSTMENT' THEN t."Quantity" ELSE 0 END), 0.000) AS total_adjustments,
                            COALESCE(
                                (SELECT closing_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date <= :dt ORDER BY stock_date DESC LIMIT 1),
                                ob.quantity_tonnes, 0.000
                            ) AS closing_stock
                     FROM vw_dim_steel ds
                     LEFT JOIN opening_balances ob ON ob.specification_id = ds.specification_id
-                    LEFT JOIN inventory_transactions t ON t.SpecificationID = ds.specification_id
-                      AND t.TransactionStatus = 'ACTIVE'
-                      AND t.TransactionDate BETWEEN :df AND :dt
+                    LEFT JOIN inventory_transactions t ON t."SpecificationID" = ds.specification_id
+                      AND t."TransactionStatus" = 'ACTIVE'
+                      AND t."TransactionDate" BETWEEN :df AND :dt
                     WHERE ds.is_active = TRUE
                     GROUP BY ds.specification_id, ds.category_name, ds.specification_name, ob.quantity_tonnes
                     ORDER BY ds.category_name, ds.specification_name"""),
