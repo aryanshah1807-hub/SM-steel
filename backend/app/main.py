@@ -364,7 +364,7 @@ def list_transactions(
 
 @app.patch("/api/v1/transactions/{tx_id}")
 def edit_transaction(tx_id: int, body: TransactionEdit, db: Session = Depends(get_db), user: dict = Depends(require_admin)):
-    tx = db.execute(text("SELECT * FROM inventory_transactions WHERE TransactionID = :id"), {"id": tx_id}).mappings().first()
+    tx = db.execute(text('SELECT * FROM inventory_transactions WHERE "TransactionID" = :id'), {"id": tx_id}).mappings().first()
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
     if tx["TransactionStatus"] != "ACTIVE":
@@ -384,11 +384,11 @@ def edit_transaction(tx_id: int, body: TransactionEdit, db: Session = Depends(ge
 
     try:
         db.execute(
-            text("UPDATE inventory_transactions SET Quantity = :q, TransactionDate = :d, Remarks = :r, ReferenceNumber = :ref WHERE TransactionID = :id"),
+            text('UPDATE inventory_transactions SET "Quantity" = :q, "TransactionDate" = :d, "Remarks" = :r, "ReferenceNumber" = :ref WHERE "TransactionID" = :id'),
             {"q": new_qty, "d": new_date, "r": new_rem, "ref": new_ref, "id": tx_id}
         )
         db.execute(
-            text("INSERT INTO transaction_edit_history (transaction_id, action, old_values, new_values, reason, changed_by) VALUES (:id, 'EDIT', :ov, :nv, :rs, :uid)"),
+            text("INSERT INTO transaction_edit_history (transaction_id, action, old_values, new_values, reason, changed_by) VALUES (:id, 'EDIT', CAST(:ov AS jsonb), CAST(:nv AS jsonb), :rs, :uid)"),
             {"id": tx_id, "ov": json.dumps(old_vals), "nv": json.dumps({"Quantity": str(new_qty), "TransactionDate": str(new_date), "Remarks": new_rem}), "rs": body.reason, "uid": user["id"]}
         )
         min_date = min(tx["TransactionDate"], new_date)
@@ -401,14 +401,14 @@ def edit_transaction(tx_id: int, body: TransactionEdit, db: Session = Depends(ge
 
 @app.post("/api/v1/transactions/{tx_id}/reverse")
 def reverse_transaction(tx_id: int, body: ReasonBody, db: Session = Depends(get_db), user: dict = Depends(require_admin)):
-    tx = db.execute(text("SELECT * FROM inventory_transactions WHERE TransactionID = :id"), {"id": tx_id}).mappings().first()
+    tx = db.execute(text('SELECT * FROM inventory_transactions WHERE "TransactionID" = :id'), {"id": tx_id}).mappings().first()
     if not tx or tx["TransactionStatus"] == "REVERSED":
         raise HTTPException(status_code=400, detail="Transaction not found or already reversed")
     _check_edit_lock(db, tx["TransactionDate"])
     try:
-        db.execute(text("UPDATE inventory_transactions SET TransactionStatus = 'REVERSED' WHERE TransactionID = :id"), {"id": tx_id})
+        db.execute(text('UPDATE inventory_transactions SET "TransactionStatus" = \'REVERSED\' WHERE "TransactionID" = :id'), {"id": tx_id})
         db.execute(
-            text("INSERT INTO transaction_edit_history (transaction_id, action, old_values, new_values, reason, changed_by) VALUES (:id, 'REVERSE', :ov, :nv, :rs, :uid)"),
+            text("INSERT INTO transaction_edit_history (transaction_id, action, old_values, new_values, reason, changed_by) VALUES (:id, 'REVERSE', CAST(:ov AS jsonb), CAST(:nv AS jsonb), :rs, :uid)"),
             {"id": tx_id, "ov": json.dumps({"TransactionStatus": "ACTIVE"}), "nv": json.dumps({"TransactionStatus": "REVERSED"}), "rs": body.reason, "uid": user["id"]}
         )
         recalculate_spec_stock(db, tx["SpecificationID"], tx["TransactionDate"], allow_negative=body.override_negative, check_negative=True)
@@ -420,14 +420,14 @@ def reverse_transaction(tx_id: int, body: ReasonBody, db: Session = Depends(get_
 
 @app.post("/api/v1/transactions/{tx_id}/restore")
 def restore_transaction(tx_id: int, body: ReasonBody, db: Session = Depends(get_db), user: dict = Depends(require_admin)):
-    tx = db.execute(text("SELECT * FROM inventory_transactions WHERE TransactionID = :id"), {"id": tx_id}).mappings().first()
+    tx = db.execute(text('SELECT * FROM inventory_transactions WHERE "TransactionID" = :id'), {"id": tx_id}).mappings().first()
     if not tx or tx["TransactionStatus"] == "ACTIVE":
         raise HTTPException(status_code=400, detail="Transaction not found or already active")
     _check_edit_lock(db, tx["TransactionDate"])
     try:
-        db.execute(text("UPDATE inventory_transactions SET TransactionStatus = 'ACTIVE' WHERE TransactionID = :id"), {"id": tx_id})
+        db.execute(text('UPDATE inventory_transactions SET "TransactionStatus" = \'ACTIVE\' WHERE "TransactionID" = :id'), {"id": tx_id})
         db.execute(
-            text("INSERT INTO transaction_edit_history (transaction_id, action, old_values, new_values, reason, changed_by) VALUES (:id, 'RESTORE', :ov, :nv, :rs, :uid)"),
+            text("INSERT INTO transaction_edit_history (transaction_id, action, old_values, new_values, reason, changed_by) VALUES (:id, 'RESTORE', CAST(:ov AS jsonb), CAST(:nv AS jsonb), :rs, :uid)"),
             {"id": tx_id, "ov": json.dumps({"TransactionStatus": "REVERSED"}), "nv": json.dumps({"TransactionStatus": "ACTIVE"}), "rs": body.reason, "uid": user["id"]}
         )
         recalculate_spec_stock(db, tx["SpecificationID"], tx["TransactionDate"], allow_negative=body.override_negative, check_negative=True)
@@ -439,24 +439,18 @@ def restore_transaction(tx_id: int, body: ReasonBody, db: Session = Depends(get_
 
 @app.delete("/api/v1/transactions/{tx_id}")
 def delete_transaction_permanently(tx_id: int, db: Session = Depends(get_db), user: dict = Depends(require_admin)):
-    tx = db.execute(text("SELECT * FROM inventory_transactions WHERE TransactionID = :id"), {"id": tx_id}).mappings().first()
+    tx = db.execute(text('SELECT * FROM inventory_transactions WHERE "TransactionID" = :id'), {"id": tx_id}).mappings().first()
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
     try:
         db.execute(text("DELETE FROM transaction_edit_history WHERE transaction_id = :id"), {"id": tx_id})
-        db.execute(text("DELETE FROM inventory_transactions WHERE TransactionID = :id"), {"id": tx_id})
-        # Renumber subsequent transactions so IDs stay contiguous (1..N)
-        db.execute(text("SET FOREIGN_KEY_CHECKS=0"))
-        db.execute(text("UPDATE transaction_edit_history SET transaction_id = transaction_id - 1 WHERE transaction_id > :id ORDER BY transaction_id ASC"), {"id": tx_id})
-        db.execute(text("UPDATE inventory_transactions SET TransactionID = TransactionID - 1 WHERE TransactionID > :id ORDER BY TransactionID ASC"), {"id": tx_id})
-        db.execute(text("SET FOREIGN_KEY_CHECKS=1"))
-        max_id = db.execute(text("SELECT COALESCE(MAX(TransactionID), 0) FROM inventory_transactions")).scalar()
-        db.execute(text(f"ALTER TABLE inventory_transactions AUTO_INCREMENT = {int(max_id) + 1}"))
+        db.execute(text('DELETE FROM inventory_transactions WHERE "TransactionID" = :id'), {"id": tx_id})
+        max_id = db.execute(text('SELECT COALESCE(MAX("TransactionID"), 0) FROM inventory_transactions')).scalar()
+        db.execute(text(f'SELECT setval(pg_get_serial_sequence(\'inventory_transactions\', \'TransactionID\'), {max(int(max_id), 1)}, {int(max_id) > 0})'))
         recalculate_spec_stock(db, tx["SpecificationID"], tx["TransactionDate"], allow_negative=True, check_negative=False)
         db.commit()
         return {"status": "deleted"}
     except Exception as e:
-        db.execute(text("SET FOREIGN_KEY_CHECKS=1"))
         db.rollback()
         raise HTTPException(status_code=500, detail=str(e))
 
