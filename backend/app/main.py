@@ -107,7 +107,7 @@ def _check_edit_lock(db: Session, tx_date: date):
 
 def _log_audit(db: Session, user_id: int, action: str, entity_type: str, entity_id: str, details: dict):
     db.execute(
-        text("INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES (:uid, :act, :et, :eid, :det)"),
+        text("INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES (:uid, :act, :et, :eid, CAST(:det AS jsonb))"),
         {"uid": user_id, "act": action, "et": entity_type, "eid": str(entity_id), "det": json.dumps(details, default=str)}
     )
 
@@ -146,13 +146,13 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), admin: dict = D
     role_id = 1 if body.role == "ADMIN" else 2
     pw_hash = pwd_context.hash(body.password)
     try:
-        res = db.execute(
-            text("INSERT INTO users (username, password_hash, full_name, role_id) VALUES (:u, :p, :fn, :rid)"),
+        new_id = db.execute(
+            text("INSERT INTO users (username, password_hash, full_name, role_id) VALUES (:u, :p, :fn, :rid) RETURNING id"),
             {"u": body.username, "p": pw_hash, "fn": body.full_name, "rid": role_id}
-        )
-        _log_audit(db, admin["id"], "CREATE_USER", "user", res.lastrowid, {"username": body.username, "role": body.role})
+        ).scalar()
+        _log_audit(db, admin["id"], "CREATE_USER", "user", new_id, {"username": body.username, "role": body.role})
         db.commit()
-        return {"id": res.lastrowid, "username": body.username, "role": body.role}
+        return {"id": new_id, "username": body.username, "role": body.role}
     except Exception:
         db.rollback()
         raise HTTPException(status_code=400, detail="Username already exists")
@@ -175,9 +175,9 @@ def list_categories(db: Session = Depends(get_db), _: dict = Depends(get_current
 @app.post("/api/v1/categories")
 def create_category(body: CategoryCreate, db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
     try:
-        res = db.execute(text("INSERT INTO steel_categories (name) VALUES (:n)"), {"n": body.name.strip().upper()})
+        new_id = db.execute(text("INSERT INTO steel_categories (name) VALUES (:n) RETURNING id"), {"n": body.name.strip().upper()}).scalar()
         db.commit()
-        return {"id": res.lastrowid, "name": body.name.strip().upper()}
+        return {"id": new_id, "name": body.name.strip().upper()}
     except Exception:
         db.rollback()
         raise HTTPException(status_code=400, detail="Category already exists")
@@ -208,11 +208,10 @@ def list_specifications(
 @app.post("/api/v1/specifications")
 def create_specification(body: SpecCreate, db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
     try:
-        res = db.execute(
-            text("INSERT INTO steel_specifications (category_id, name, min_stock_tonnes) VALUES (:cid, :n, :m)"),
+        sid = db.execute(
+            text("INSERT INTO steel_specifications (category_id, name, min_stock_tonnes) VALUES (:cid, :n, :m) RETURNING id"),
             {"cid": body.category_id, "n": body.name.strip().upper(), "m": body.min_stock_tonnes}
-        )
-        sid = res.lastrowid
+        ).scalar()
         db.execute(
             text("INSERT INTO opening_balances (specification_id, godown_id, balance_date, quantity_tonnes, updated_by) VALUES (:sid, 1, '2026-12-05', :q, :uid)"),
             {"sid": sid, "q": body.initial_stock_tonnes, "uid": admin["id"]}
@@ -255,7 +254,7 @@ def _create_tx(tx_type: str, body: TransactionCreate, idempotency_key: Optional[
 
     if idempotency_key:
         existing = db.execute(
-            text("SELECT TransactionID, SpecificationID, TransactionType, Quantity, TransactionDate FROM inventory_transactions WHERE IdempotencyKey = :ik"),
+            text('SELECT "TransactionID", "SpecificationID", "TransactionType", "Quantity", "TransactionDate" FROM inventory_transactions WHERE "IdempotencyKey" = :ik'),
             {"ik": idempotency_key}
         ).mappings().first()
         if existing:
@@ -265,17 +264,16 @@ def _create_tx(tx_type: str, body: TransactionCreate, idempotency_key: Optional[
         raise HTTPException(status_code=403, detail="Only Administrators can override negative stock blocks")
 
     try:
-        res = db.execute(
+        tx_id = db.execute(
             text("""INSERT INTO inventory_transactions
-                    (SpecificationID, TransactionType, Quantity, TransactionDate, ReferenceNumber, PartyID, Remarks, IdempotencyKey, CreatedBy)
-                    VALUES (:sid, :tt, :q, :td, :ref, :pid, :rem, :ik, :uid)"""),
+                    ("SpecificationID", "TransactionType", "Quantity", "TransactionDate", "ReferenceNumber", "PartyID", "Remarks", "IdempotencyKey", "CreatedBy")
+                    VALUES (:sid, :tt, :q, :td, :ref, :pid, :rem, :ik, :uid) RETURNING "TransactionID" """),
             {
                 "sid": body.specification_id, "tt": tx_type, "q": body.quantity,
                 "td": body.transaction_date, "ref": body.reference_number,
                 "pid": body.party_id, "rem": body.remarks, "ik": idempotency_key, "uid": user["id"]
             }
-        )
-        tx_id = res.lastrowid
+        ).scalar()
         recalculate_spec_stock(
             db, body.specification_id, body.transaction_date,
             allow_negative=(tx_type == "SALE" and body.override_negative),
@@ -332,34 +330,34 @@ def list_transactions(
     db: Session = Depends(get_db),
     _: dict = Depends(get_current_user)
 ):
-    sql = """SELECT t.TransactionID, t.SpecificationID, c.name AS category_name, s.name AS specification_name,
-                    t.TransactionType, t.Quantity, t.TransactionDate, t.ReferenceNumber, t.Remarks,
-                    t.TransactionStatus, u.full_name AS created_by_name, t.CreatedAt
+    sql = """SELECT t."TransactionID", t."SpecificationID", c.name AS category_name, s.name AS specification_name,
+                    t."TransactionType", t."Quantity", t."TransactionDate", t."ReferenceNumber", t."Remarks",
+                    t."TransactionStatus", u.full_name AS created_by_name, t."CreatedAt"
              FROM inventory_transactions t
-             JOIN steel_specifications s ON t.SpecificationID = s.id
+             JOIN steel_specifications s ON t."SpecificationID" = s.id
              JOIN steel_categories c ON s.category_id = c.id
-             JOIN users u ON t.CreatedBy = u.id
+             JOIN users u ON t."CreatedBy" = u.id
              WHERE 1=1"""
     params = {}
     if date_from:
-        sql += " AND t.TransactionDate >= :df"
+        sql += ' AND t."TransactionDate" >= :df'
         params["df"] = date_from
     if date_to:
-        sql += " AND t.TransactionDate <= :dt"
+        sql += ' AND t."TransactionDate" <= :dt'
         params["dt"] = date_to
     if category_id:
         sql += " AND s.category_id = :cid"
         params["cid"] = category_id
     if specification_id:
-        sql += " AND t.SpecificationID = :sid"
+        sql += ' AND t."SpecificationID" = :sid'
         params["sid"] = specification_id
     if tx_type:
-        sql += " AND t.TransactionType = :tt"
+        sql += ' AND t."TransactionType" = :tt'
         params["tt"] = tx_type
     if status:
-        sql += " AND t.TransactionStatus = :st"
+        sql += ' AND t."TransactionStatus" = :st'
         params["st"] = status
-    sql += " ORDER BY t.TransactionDate DESC, t.TransactionID DESC LIMIT :lim OFFSET :off"
+    sql += ' ORDER BY t."TransactionDate" DESC, t."TransactionID" DESC LIMIT :lim OFFSET :off'
     params["lim"] = limit
     params["off"] = (page - 1) * limit
     return [dict(r) for r in db.execute(text(sql), params).mappings().all()]
@@ -532,8 +530,8 @@ def correct_opening_balance(body: OpeningBalanceCorrect, db: Session = Depends(g
 @app.get("/api/v1/dashboard/kpis")
 def dashboard_kpis(db: Session = Depends(get_db), _: dict = Depends(get_current_user)):
     total_stock = db.execute(text("SELECT COALESCE(SUM(current_stock_tonnes), 0) FROM vw_current_stock")).scalar()
-    today_p = db.execute(text("SELECT COALESCE(SUM(Quantity), 0) FROM vw_fact_transactions WHERE TransactionType = 'PURCHASE' AND TransactionDate = CURDATE()")).scalar()
-    today_s = db.execute(text("SELECT COALESCE(SUM(Quantity), 0) FROM vw_fact_transactions WHERE TransactionType = 'SALE' AND TransactionDate = CURDATE()")).scalar()
+    today_p = db.execute(text('SELECT COALESCE(SUM("Quantity"), 0) FROM vw_fact_transactions WHERE "TransactionType" = \'PURCHASE\' AND "TransactionDate" = CURRENT_DATE')).scalar()
+    today_s = db.execute(text('SELECT COALESCE(SUM("Quantity"), 0) FROM vw_fact_transactions WHERE "TransactionType" = \'SALE\' AND "TransactionDate" = CURRENT_DATE')).scalar()
     low_cnt = db.execute(text("SELECT COUNT(*) FROM vw_stock_health WHERE health_status = 'Low Stock'")).scalar()
     out_cnt = db.execute(text("SELECT COUNT(*) FROM vw_stock_health WHERE health_status = 'Out of Stock'")).scalar()
     active_specs = db.execute(text("SELECT COUNT(*) FROM steel_specifications WHERE is_active = TRUE")).scalar()
@@ -541,10 +539,10 @@ def dashboard_kpis(db: Session = Depends(get_db), _: dict = Depends(get_current_
         text("SELECT ds.category_name AS name, ROUND(SUM(cs.current_stock_tonnes), 3) AS stock FROM vw_current_stock cs JOIN vw_dim_steel ds ON ds.specification_id = cs.specification_id GROUP BY ds.category_name ORDER BY stock DESC")
     ).mappings().all()]
     trend = [dict(r) for r in db.execute(
-        text("""SELECT TransactionDate AS date,
-                       SUM(CASE WHEN TransactionType='PURCHASE' THEN Quantity ELSE 0 END) AS purchases,
-                       SUM(CASE WHEN TransactionType='SALE' THEN Quantity ELSE 0 END) AS sales
-                FROM vw_fact_transactions GROUP BY TransactionDate ORDER BY TransactionDate ASC LIMIT 30""")
+        text("""SELECT "TransactionDate" AS date,
+                       SUM(CASE WHEN "TransactionType"='PURCHASE' THEN "Quantity" ELSE 0 END) AS purchases,
+                       SUM(CASE WHEN "TransactionType"='SALE' THEN "Quantity" ELSE 0 END) AS sales
+                FROM vw_fact_transactions GROUP BY "TransactionDate" ORDER BY "TransactionDate" ASC LIMIT 30""")
     ).mappings().all()]
     return {
         "total_stock": float(total_stock),

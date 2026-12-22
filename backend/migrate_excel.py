@@ -120,17 +120,16 @@ def write_report(items):
         writer.writerows(items)
     print(f"Validation report written to {REPORT_PATH} ({len(items)} specifications).")
 
-def load_to_mysql(items):
-    import pymysql
+def load_to_postgres(items):
+    import psycopg2
     from dotenv import load_dotenv
     load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
-    conn = pymysql.connect(
+    conn = psycopg2.connect(
         host=os.getenv("DB_HOST", "localhost"),
-        port=int(os.getenv("DB_PORT", 3306)),
-        user=os.getenv("DB_USER", "root"),
+        port=int(os.getenv("DB_PORT", 5432)),
+        user=os.getenv("DB_USER", "postgres"),
         password=os.getenv("DB_PASSWORD", ""),
-        database=os.getenv("DB_NAME", "steel_inventory"),
-        autocommit=False
+        dbname=os.getenv("DB_NAME", "steel_inventory")
     )
     try:
         with conn.cursor() as cur:
@@ -138,12 +137,12 @@ def load_to_mysql(items):
             for item in items:
                 cat = item["category"]
                 if cat not in cat_ids:
-                    cur.execute("INSERT IGNORE INTO steel_categories (name) VALUES (%s)", (cat,))
+                    cur.execute("INSERT INTO steel_categories (name) VALUES (%s) ON CONFLICT (name) DO NOTHING", (cat,))
                     cur.execute("SELECT id FROM steel_categories WHERE name = %s", (cat,))
                     cat_ids[cat] = cur.fetchone()[0]
                 cid = cat_ids[cat]
                 cur.execute(
-                    "INSERT IGNORE INTO steel_specifications (category_id, name, legacy_name) VALUES (%s, %s, %s)",
+                    "INSERT INTO steel_specifications (category_id, name, legacy_name) VALUES (%s, %s, %s) ON CONFLICT (category_id, name) DO NOTHING",
                     (cid, item["cleaned_name"], item["raw_name"])
                 )
                 cur.execute("SELECT id FROM steel_specifications WHERE category_id = %s AND name = %s", (cid, item["cleaned_name"]))
@@ -151,23 +150,23 @@ def load_to_mysql(items):
                 cur.execute(
                     """INSERT INTO opening_balances (specification_id, godown_id, balance_date, quantity_tonnes)
                        VALUES (%s, 1, '2026-12-05', %s)
-                       ON DUPLICATE KEY UPDATE quantity_tonnes = VALUES(quantity_tonnes)""",
+                       ON CONFLICT (specification_id) DO UPDATE SET quantity_tonnes = EXCLUDED.quantity_tonnes""",
                     (sid, item["dec5_closing"])
                 )
         conn.commit()
-        print(f"Successfully loaded {len(items)} specifications and 5 Dec opening balances into MySQL.")
+        print(f"Successfully loaded {len(items)} specifications and 5 Dec opening balances into PostgreSQL.")
     except Exception as e:
         conn.rollback()
-        print("Error loading into MySQL:", e)
+        print("Error loading into PostgreSQL:", e)
         sys.exit(1)
     finally:
         conn.close()
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--load", action="store_true", help="Load data into MySQL after generating report")
+    parser.add_argument("--load", action="store_true", help="Load data into PostgreSQL after generating report")
     args = parser.parse_args()
     items = extract_from_excel()
     write_report(items)
     if args.load:
-        load_to_mysql(items)
+        load_to_postgres(items)

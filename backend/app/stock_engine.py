@@ -29,7 +29,7 @@ def recalculate_spec_stock(
 
     # Find the max date to recalculate up to
     max_tx_date = db.execute(
-        text("SELECT MAX(TransactionDate) FROM inventory_transactions WHERE SpecificationID = :sid AND TransactionStatus = 'ACTIVE'"),
+        text('SELECT MAX("TransactionDate") FROM inventory_transactions WHERE "SpecificationID" = :sid AND "TransactionStatus" = \'ACTIVE\''),
         {"sid": spec_id}
     ).scalar()
 
@@ -50,14 +50,14 @@ def recalculate_spec_stock(
 
     # Fetch all active transactions from `from_date` onward grouped by date
     tx_rows = db.execute(
-        text("""SELECT TransactionDate,
-                       SUM(CASE WHEN TransactionType = 'PURCHASE' THEN Quantity ELSE 0 END) AS purchases,
-                       SUM(CASE WHEN TransactionType = 'SALE' THEN Quantity ELSE 0 END) AS sales,
-                       SUM(CASE WHEN TransactionType = 'ADJUSTMENT' THEN Quantity ELSE 0 END) AS adjustments
+        text("""SELECT "TransactionDate",
+                       SUM(CASE WHEN "TransactionType" = 'PURCHASE' THEN "Quantity" ELSE 0 END) AS purchases,
+                       SUM(CASE WHEN "TransactionType" = 'SALE' THEN "Quantity" ELSE 0 END) AS sales,
+                       SUM(CASE WHEN "TransactionType" = 'ADJUSTMENT' THEN "Quantity" ELSE 0 END) AS adjustments
                 FROM inventory_transactions
-                WHERE SpecificationID = :sid AND TransactionStatus = 'ACTIVE' AND TransactionDate >= :fdate
-                GROUP BY TransactionDate
-                ORDER BY TransactionDate ASC"""),
+                WHERE "SpecificationID" = :sid AND "TransactionStatus" = 'ACTIVE' AND "TransactionDate" >= :fdate
+                GROUP BY "TransactionDate"
+                ORDER BY "TransactionDate" ASC"""),
         {"sid": spec_id, "fdate": from_date}
     ).mappings().all()
 
