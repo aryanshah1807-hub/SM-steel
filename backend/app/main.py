@@ -495,16 +495,16 @@ def create_adjustment(body: AdjustmentCreate, db: Session = Depends(get_db), adm
     ).scalar()
     diff = body.physical_count - Decimal(str(sys_stock))
     try:
-        res = db.execute(
+        tx_id = db.execute(
             text("""INSERT INTO inventory_transactions
-                    (SpecificationID, TransactionType, Quantity, TransactionDate, Remarks, CreatedBy)
-                    VALUES (:sid, 'ADJUSTMENT', :q, :dt, :rem, :uid)"""),
+                    ("SpecificationID", "TransactionType", "Quantity", "TransactionDate", "Remarks", "CreatedBy")
+                    VALUES (:sid, 'ADJUSTMENT', :q, :dt, :rem, :uid) RETURNING "TransactionID" """),
             {"sid": body.specification_id, "q": diff, "dt": body.adjustment_date, "rem": body.reason, "uid": admin["id"]}
-        )
+        ).scalar()
         recalculate_spec_stock(db, body.specification_id, body.adjustment_date, allow_negative=True, check_negative=False)
-        _log_audit(db, admin["id"], "STOCK_ADJUSTMENT", "transaction", res.lastrowid, {"diff": str(diff), "reason": body.reason})
+        _log_audit(db, admin["id"], "STOCK_ADJUSTMENT", "transaction", tx_id, {"diff": str(diff), "reason": body.reason})
         db.commit()
-        return {"TransactionID": res.lastrowid, "difference": float(diff)}
+        return {"TransactionID": tx_id, "difference": float(diff)}
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=str(e))
