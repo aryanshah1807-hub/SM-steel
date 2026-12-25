@@ -459,11 +459,19 @@ def delete_transaction_permanently(tx_id: int, db: Session = Depends(get_db), us
 def daily_stock(report_date: date = Query(..., alias="date"), db: Session = Depends(get_db), _: dict = Depends(get_current_user)):
     rows = db.execute(
         text("""SELECT ds.specification_id, ds.category_name, ds.specification_name,
-                       COALESCE(d.opening_stock, ob.quantity_tonnes, 0.000) AS opening_stock,
+                       COALESCE(
+                           d.opening_stock,
+                           (SELECT closing_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date < :dt ORDER BY stock_date DESC LIMIT 1),
+                           ob.quantity_tonnes, 0.000
+                       ) AS opening_stock,
                        COALESCE(d.purchases, 0.000) AS purchases,
                        COALESCE(d.sales, 0.000) AS sales,
                        COALESCE(d.adjustments, 0.000) AS adjustments,
-                       COALESCE(d.closing_stock, ob.quantity_tonnes, 0.000) AS closing_stock
+                       COALESCE(
+                           d.closing_stock,
+                           (SELECT closing_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date < :dt ORDER BY stock_date DESC LIMIT 1),
+                           ob.quantity_tonnes, 0.000
+                       ) AS closing_stock
                 FROM vw_dim_steel ds
                 LEFT JOIN opening_balances ob ON ob.specification_id = ds.specification_id
                 LEFT JOIN daily_stock_summary d ON d.specification_id = ds.specification_id AND d.stock_date = :dt
@@ -615,7 +623,8 @@ def period_summary(
 ):
     sql = """SELECT ds.specification_id, ds.category_name, ds.specification_name,
                     COALESCE(
-                        (SELECT opening_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date >= :df ORDER BY stock_date ASC LIMIT 1),
+                        (SELECT opening_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date = :df LIMIT 1),
+                        (SELECT closing_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date < :df ORDER BY stock_date DESC LIMIT 1),
                         ob.quantity_tonnes, 0.000
                     ) AS opening_stock,
                     COALESCE(SUM(CASE WHEN t."TransactionType" = 'PURCHASE' THEN t."Quantity" ELSE 0 END), 0.000) AS total_purchases,
@@ -654,7 +663,8 @@ def export_report(
         rows = db.execute(
             text("""SELECT ds.category_name, ds.specification_name,
                            COALESCE(
-                               (SELECT opening_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date >= :df ORDER BY stock_date ASC LIMIT 1),
+                               (SELECT opening_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date = :df LIMIT 1),
+                               (SELECT closing_stock FROM daily_stock_summary WHERE specification_id = ds.specification_id AND stock_date < :df ORDER BY stock_date DESC LIMIT 1),
                                ob.quantity_tonnes, 0.000
                            ) AS opening_stock,
                            COALESCE(SUM(CASE WHEN t."TransactionType" = 'PURCHASE' THEN t."Quantity" ELSE 0 END), 0.000) AS total_purchases,
